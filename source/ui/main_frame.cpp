@@ -39,7 +39,7 @@ brls::View* aboutText()
                        "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it."));
     list->addView(new brls::Header("Thanks to"));
     list->addView(text("borealis and the Locale Switcher (interface), cheeky-nands by ave (NAND), ShareBridge by Cristonimus (updates), OunceMTP (USB), "
-                       "nup by a55uka (NUP format) and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
+                       "nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0 and All That Is Kept There by Critical Thinking Horizon (the Switch 2's services), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
     return list;
 }
 

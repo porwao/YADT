@@ -3,6 +3,7 @@
 
 #include "../core/archive.hpp"
 #include "../core/log.hpp"
+#include "../core/records.hpp"
 #include "contents.hpp"
 #include "firmware.hpp"
 #include "readers.hpp"
@@ -25,14 +26,6 @@ public:
 private:
     void (*exit_)();
 };
-
-std::string csv(const std::string& text)
-{
-    std::string out = "\"";
-    for (const char c : text)
-        out += c == '"' ? "\"\"" : std::string(1, c);
-    return out + "\"";
-}
 
 /// The names of the users, by ID, as far as the console tells them.
 std::map<std::string, std::string> users()
@@ -171,7 +164,7 @@ NodePtr titleList(Job& job)
 {
     std::string text = "Title ID,Name,Publisher,Version,Base version,Update version,Add-ons,Cartridge\n";
     for (const auto& title : listTitles(job))
-        text += titleId(title.id) + "," + csv(title.name) + "," + csv(title.publisher) + "," + csv(title.displayVersion) + "," + std::to_string(title.version) + ","
+        text += titleId(title.id) + "," + csvText(title.name) + "," + csvText(title.publisher) + "," + csvText(title.displayVersion) + "," + std::to_string(title.version) + ","
             + std::to_string(title.updateVersion) + "," + std::to_string(title.addOns.size()) + "," + (title.cartridge ? "yes" : "no") + "\n";
     return Node::text("Title list.csv", text);
 }
@@ -195,9 +188,132 @@ NodePtr playTime(Job& job)
             continue;
         char hours[32];
         std::snprintf(hours, sizeof(hours), "%.1f", stats.playtime / 3.6e12);
-        text += titleId(title.id) + "," + csv(title.name) + "," + hours + "," + std::to_string(stats.total_launches) + "\n";
+        text += titleId(title.id) + "," + csvText(title.name) + "," + hours + "," + std::to_string(stats.total_launches) + "\n";
     }
     return Node::text("Play time.csv", text);
+}
+
+/// Everything that the system noted about programs, users and power. Its save data (80000000000000f0)
+/// is always in use, but the service gives out the same entries.
+NodePtr playHistory(Job& job)
+{
+    const ServiceUse use(pdmqryInitialize(), pdmqryExit, "play time");
+    static_assert(sizeof(PdmPlayEvent) == PlayEventSize, "PdmPlayEvent");
+    s32 total = 0, first = 0, last = 0;
+    check(pdmqryGetAvailablePlayEventRange(&total, &first, &last), "Cannot read the play history");
+    Bytes events;
+    std::vector<PdmPlayEvent> some(64);
+    for (s32 at = first; total > 0 && at <= last;) {
+        job.check();
+        s32 count = 0;
+        const Result result = pdmqryQueryPlayEvent(at, some.data(), std::min<s32>(some.size(), last - at + 1), &count);
+        if (R_FAILED(result)) {
+            if (events.empty())
+                check(result, "Cannot read the play history");
+            job.problem("Play history from entry " + std::to_string(at) + ": " + resultText(result));
+            break;
+        }
+        if (count <= 0)
+            break;
+        const u8* const data = reinterpret_cast<const u8*>(some.data());
+        events.insert(events.end(), data, data + count * sizeof(PdmPlayEvent));
+        at += count;
+    }
+    std::map<u64, std::string> titles;
+    for (const auto& title : listTitles(job))
+        titles[title.id] = title.name;
+    const NodePtr table = Node::text("Play history.csv", playHistoryTable(events, first, titles, users()));
+    return Node::folder("Play history", Nodes { table, Node::data("Play history.bin", std::move(events)) });
+}
+
+/// A connection to a service, or to an object of one.
+class OwnService {
+public:
+    OwnService() = default;
+    ~OwnService() { serviceClose(&service_); }
+    OwnService(const OwnService&) = delete;
+    OwnService& operator=(const OwnService&) = delete;
+    Service* get() { return &service_; }
+private:
+    Service service_ = {};
+};
+
+/// What the console notes when something crashes or fails. Its save data (80000000000000d1) is
+/// always in use, but this service reads the reports. The service could also delete them; YADT does
+/// not know that command.
+///
+/// That it works like this on a Switch 2, and that it wants a list of exactly this size, is known
+/// from All That Is Kept There.
+NodePtr errorReports(Job& job)
+{
+    struct Report {
+        u32 type;
+        u8 id[20], meta[32];
+        u32 flags, padding;
+        s64 time, networkTime, size;
+        u64 unknown[3];
+    };
+    struct ReportList {
+        u32 count, padding;
+        Report reports[50];
+    };
+    static_assert(sizeof(ReportList) == 0x15e8, "ReportList");
+
+    const std::string problem = "Cannot list the error reports";
+    OwnService service, manager;
+    check(smGetService(service.get(), "erpt:r"), "The console's error report service is not available");
+    check(serviceDispatch(service.get(), 1, .out_num_objects = 1, .out_objects = manager.get()), problem); // OpenManager
+    const auto list = std::make_unique<ReportList>();
+    const auto read = [&](u32 type) {
+        return serviceDispatchIn(manager.get(), 0, type, // GetReportList
+            .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+            .buffers = { { list.get(), sizeof(*list) } },
+        );
+    };
+    if (R_FAILED(read(2))) // All.
+        check(read(0), problem); // Those that the user can see.
+
+    Nodes files;
+    std::string table = "File,Time (UTC),Error code,Program ID,Title ID,Name,Sent\n";
+    const u32 count = std::min<u32>(list->count, 50);
+    for (u32 i = 0; i < count; i++) {
+        job.check();
+        const Report& info = list->reports[i];
+        const u64 time = info.time > 0 ? info.time : 0;
+        std::string name = dateText(time);
+        std::replace(name.begin(), name.end(), ':', '-');
+        name = (name.empty() ? "" : name + " ") + hex(info.id, 4);
+        try {
+            const std::string unreadable = "Cannot read the error report " + name;
+            OwnService report;
+            check(serviceDispatch(service.get(), 0, .out_num_objects = 1, .out_objects = report.get()), unreadable); // OpenReport
+            check(serviceDispatchIn(report.get(), 0, info.id), unreadable); // Open
+            s64 size = 0;
+            check(serviceDispatchOut(report.get(), 5, size), unreadable); // GetSize
+            if (size <= 0 || size > 0x1000000)
+                throw Error(unreadable + ": it is empty or too large");
+            Bytes data(size);
+            for (std::size_t at = 0; at < data.size();) {
+                u32 got = 0;
+                check(serviceDispatchOut(report.get(), 1, got, // Read
+                          .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+                          .buffers = { { &data[at], std::min<std::size_t>(data.size() - at, 0x10000) } }, ),
+                    unreadable);
+                if (!got || got > data.size() - at)
+                    throw Error(unreadable + ": it ends too early");
+                at += got;
+            }
+            files.push_back(Node::data(name + ".msgpack", data));
+            const Fields fields = fieldsOf(data);
+            files.push_back(Node::text(name + ".json", jsonOf(fields)));
+            table += csvText(name + ".json") + "," + dateText(time) + "," + csvText(valueOf(fields, "ErrorCode")) + "," + csvText(valueOf(fields, "ProgramId")) + ","
+                + csvText(valueOf(fields, "ApplicationId")) + "," + csvText(valueOf(fields, "RunningApplicationTitle")) + "," + (info.flags & 1 ? "yes" : "no") + "\n";
+        } catch (const Error& error) {
+            job.problem(error.what());
+        }
+    }
+    files.push_back(Node::text("Error reports.csv", table));
+    return Node::folder("Error reports", std::move(files));
 }
 
 NodePtr pictures(Job& job)
@@ -462,6 +578,9 @@ std::vector<Extra> listExtras()
         { "Icons", "The HOME Menu icon of every game.", icons, "" },
         { "List of games", "IDs, versions and add-ons as a table.", titleList, "" },
         { "Play time", "Hours and number of starts for each game, as a table.", playTime, "" },
+        { "Play history", "What ran when and for whom: every entry of the console, as a table.", playHistory, personal },
+        { "Error reports", "What the console noted when something crashed or failed, readable.", errorReports,
+            "Error reports can have your console's serial number and data about your network. Do not share them with others." },
         { "User pictures", "The pictures of all users.", pictures, "" },
         { "System fonts", "The console's own fonts.", fonts, "" },
         { "System data, decrypted", "What the firmware's data titles hold.", [](Job&) { return systemDataFolder(); }, "", system(NcmContentMetaType_SystemData) },

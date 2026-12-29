@@ -40,7 +40,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libzstd-dev zlib1g-dev
 
       - name: Test
-        run: make -j"$(nproc)" -C tests build/yolo_test && make -C tests pc progress yolo
+        run: make -j"$(nproc)" -C tests build/yolo_test build/records_test && make -C tests pc progress yolo records
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
