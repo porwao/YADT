@@ -2,7 +2,7 @@
 
 A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
 
-> **This is a prototype.** On a console, the interface and "System data, decrypted" are known to work so far. The network, the USB protocol, `yadt.py` and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
+> **This is a prototype.** On a console, the interface, "System data, decrypted" and "System save data" are known to work so far. Saves that the system is using at that moment (2002-0007) are left out. The network, the USB protocol, `yadt.py` and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
 
 > **Do not use version 0.1.0.** Saving or sharing the firmware with it can take all connections of the system's content service. The HOME Menu then waits for ever, and only a restart helps. Since 0.2.0, YADT shares one connection for each storage.
 
