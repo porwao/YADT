@@ -94,26 +94,35 @@ std::vector<NcmContentMetaKey> titlesIn(Database& database)
     return keys;
 }
 
+std::vector<NcmContentInfo> filesIn(Database& database, const NcmContentMetaKey& key)
+{
+    std::vector<NcmContentInfo> infos;
+    for (s32 count = 16; count == 16;) {
+        const std::size_t start = infos.size();
+        infos.resize(start + 16);
+        check(ncmContentMetaDatabaseListContentInfo(&database.database, &count, &infos[start], 16, &key, start), "Cannot list title " + titleId(key.id));
+        infos.resize(start + count);
+    }
+    return infos;
+}
+
+u64 sizeOf(const NcmContentInfo& info)
+{
+    u64 size = 0;
+    ncmContentInfoSizeToU64(&info, &size);
+    return size;
+}
+
 /// Adds a title's files that are not in `known` yet.
 void addFiles(Nodes& files, const std::shared_ptr<Storage>& storage, Database& database, const NcmContentMetaKey& key, std::set<std::string>& known)
 {
-    for (s32 start = 0;;) {
-        NcmContentInfo infos[16];
-        s32 count = 0;
-        check(ncmContentMetaDatabaseListContentInfo(&database.database, &count, infos, 16, &key, start), "Cannot list title " + titleId(key.id));
-        for (s32 i = 0; i < count; i++) {
-            const std::string id = hex(&infos[i].content_id, sizeof(NcmContentId));
-            if (!known.insert(id).second)
-                continue;
-            u64 size = 0;
-            ncmContentInfoSizeToU64(&infos[i], &size);
-            const NcmContentId content = infos[i].content_id;
-            files.push_back(Node::file(id + (infos[i].content_type == NcmContentType_Meta ? ".cnmt.nca" : ".nca"), size,
-                [storage, content, size] { return std::make_unique<ContentReader>(storage, content, size); }));
-        }
-        start += count;
-        if (count < 16)
-            break;
+    for (const auto& info : filesIn(database, key)) {
+        const std::string id = hex(&info.content_id, sizeof(NcmContentId));
+        if (!known.insert(id).second)
+            continue;
+        const u64 size = sizeOf(info);
+        files.push_back(Node::file(id + (info.content_type == NcmContentType_Meta ? ".cnmt.nca" : ".nca"), size,
+            [storage, content = info.content_id, size] { return std::make_unique<ContentReader>(storage, content, size); }));
     }
 }
 
@@ -133,9 +142,25 @@ Nodes encryptedFiles(NcmStorageId place, const Job& job)
     return files;
 }
 
+std::vector<StoredTitle> storedTitles(NcmStorageId place, const Job& job)
+{
+    Database database(place);
+    std::vector<StoredTitle> titles;
+    for (const auto& key : titlesIn(database)) {
+        job.check();
+        StoredTitle title = { key, 0 };
+        for (const auto& info : filesIn(database, key))
+            title.size += sizeOf(info);
+        titles.push_back(title);
+    }
+    return titles;
+}
+
 NodePtr encryptedGame(const Title& title, const Choice& choice, bool nsp, Job& job)
 {
-    std::vector<u64> ids = { title.id };
+    std::vector<u64> ids;
+    if (choice.game)
+        ids.push_back(title.id);
     if (choice.update && title.updateVersion)
         ids.push_back(title.id | 0x800);
     if (choice.addOns)

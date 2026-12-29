@@ -142,7 +142,7 @@ NodePtr find(const NodePtr& root, const std::string& path)
 }
 
 static void measureInto(const NodePtr& node, const std::string& path, TreeSize& total, const std::atomic<bool>* cancel,
-    std::vector<std::string>* problems)
+    std::vector<std::string>* problems, const std::function<void(const TreeSize&)>& counting)
 {
     if (cancel && *cancel)
         throw Cancelled();
@@ -164,13 +164,15 @@ static void measureInto(const NodePtr& node, const std::string& path, TreeSize& 
         return;
     }
     for (const auto& child : children)
-        measureInto(child, path + "/" + child->name(), total, cancel, problems);
+        measureInto(child, path + "/" + child->name(), total, cancel, problems, counting);
+    if (counting)
+        counting(total);
 }
 
-TreeSize measure(const NodePtr& node, const std::atomic<bool>* cancel, std::vector<std::string>* problems)
+TreeSize measure(const NodePtr& node, const std::atomic<bool>* cancel, std::vector<std::string>* problems, const std::function<void(const TreeSize&)>& counting)
 {
     TreeSize total;
-    measureInto(node, node->name(), total, cancel, problems);
+    measureInto(node, node->name(), total, cancel, problems, counting);
     return total;
 }
 

@@ -5,6 +5,7 @@
     python3 yadt.py 192.168.1.20 --code 123456 list Games
     python3 yadt.py 192.168.1.20 --code 123456 get "Games/My Game [0400...]" dumps
     python3 yadt.py 192.168.1.20 --code 123456 nand backup
+    python3 yadt.py 192.168.1.20 --code 123456 yolo dumps   Everything, once "YOLO Dump" runs
     python3 yadt.py 192.168.1.20 --code 123456 update 0400123412340000 dumps
     python3 yadt.py 192.168.1.20 --code 123456 install "My Game [...][v65536].nsp"
     python3 yadt.py check dumps     Compare a dump with its SHA256SUMS
@@ -20,6 +21,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import socket
 import struct
 import sys
@@ -33,6 +35,10 @@ NEEDS_CODE = "The console wants its code: --code and the number on its screen"
 
 
 class Problem(Exception):
+    pass
+
+
+class NoAnswer(Problem):
     pass
 
 
@@ -93,7 +99,7 @@ class Console:
             except (OSError, http.client.HTTPException) as error:
                 self.close()
                 if attempt == 3 or body is not None:
-                    raise Problem(f"The console does not answer ({error}). Is YADT sharing over the network?")
+                    raise NoAnswer(f"The console does not answer ({error}). Is YADT sharing over the network?")
                 time.sleep(attempt)
         if answer.status >= 400:
             text = re.sub(r"<[^>]*>", "", answer.read().decode(errors="replace")).strip()
@@ -193,7 +199,14 @@ def get(console, path, target):
             continue
         try:
             here.parent.mkdir(parents=True, exist_ok=True)
+            part = here.with_name(here.name + ".part")
+            missing = size - (part.stat().st_size if part.exists() else 0)
+            if missing > shutil.disk_usage(here.parent).free:
+                raise Problem(f"this PC has no space for its {size_text(size)}")
             console.download(path, here, size, progress)
+        except NoAnswer:
+            progress.end()
+            raise
         except Problem as problem:  # The other files are worth having all the same.
             problems.append(f"{path}: {problem}")
             console.close()
@@ -202,6 +215,38 @@ def get(console, path, target):
         raise Problem("Not everything arrived:\n" + "\n".join(problems))
     print(f"Done: {target}")
     return files
+
+
+def yolo(console, target):
+    """Everything, part by part, in the order that the console gives. A part that fails is left out."""
+    info = console.json("api/yolo")
+    target.mkdir(parents=True, exist_ok=True)
+    here = sum(file.stat().st_size for file in (target / "YOLO Dump").rglob("*") if file.is_file())
+    needed, free = max(info["size"] - here, 0), shutil.disk_usage(target).free
+    print(f"YOLO Dump: {len(info['parts'])} parts, about {size_text(info['size'])}. {target} has {size_text(free)} free.")
+    if needed > free:
+        print(f"WARNING: That is probably not enough, about {size_text(needed)} are still to come. What does not fit is left out. Ctrl+C stops.")
+    report = target / "YOLO Dump" / "YOLO report.txt"
+    lines, failed = [], 0
+    for number, part in enumerate(info["parts"], 1):
+        path = part["path"]
+        folder = target.joinpath(*map(local_name, path.split("/")[:-1]))
+        print(f"\n[{number}/{len(info['parts'])}] {path}")
+        try:
+            get(console, path, folder)
+            lines.append(f"DONE\t{path}")
+        except NoAnswer:
+            raise
+        except (Problem, OSError) as problem:
+            failed += 1
+            print(problem)
+            lines.append(f"FAILED\t{path}\n{problem}")
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    console.json("api/yolo-done")  # The console can be used again.
+    print(f"\nYOLO Dump finished, the console can be used again. {report} says what became of each part.")
+    if failed:
+        raise Problem(f"{failed} of {len(info['parts'])} parts are missing or not complete. Run this again to try only what is missing.")
 
 
 def nand(console, target, only):
@@ -484,6 +529,8 @@ def main():
     command = commands.add_parser("nand", help="copy the NAND and compare it")
     command.add_argument("target", type=Path)
     command.add_argument("--only", nargs="+", help="partitions, such as BootPartition1Root")
+    command = commands.add_parser("yolo", help="get everything, while YOLO Dump runs on the console")
+    command.add_argument("target", type=Path)
     command = commands.add_parser("update", help="save a game's installed update as NSP, straight from the console's system")
     command.add_argument("title", help="the game's ID")
     command.add_argument("target", type=Path, nargs="?", default=Path("."))
@@ -498,6 +545,8 @@ def main():
         get(console, args.path, args.target)
     elif args.command == "nand":
         nand(console, args.target, args.only)
+    elif args.command == "yolo":
+        yolo(console, args.target)
     elif args.command == "update":
         fetch_update(args.address, console.json("api/update", urllib.parse.urlencode({"app": args.title})), args.target)
     else:

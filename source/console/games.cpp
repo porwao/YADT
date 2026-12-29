@@ -6,6 +6,7 @@
 
 #include "../core/log.hpp"
 #include "../core/nacp.hpp"
+#include "contents.hpp"
 #include "licences.hpp"
 #include "readers.hpp"
 
@@ -421,6 +422,26 @@ std::vector<Title> listTitles(const Job& job)
     }
     std::sort(list.begin(), list.end(), [](const Title& a, const Title& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
     return list;
+}
+
+std::map<u64, u64> storedSizes(const Job& job)
+{
+    std::map<u64, u64> sizes;
+    for (const auto place : places) {
+        try {
+            std::map<u64, u32> versions; // Only the newest one counts.
+            for (const auto& title : storedTitles(place, job))
+                if (!versions.count(title.key.id) || title.key.version > versions[title.key.id]) {
+                    versions[title.key.id] = title.key.version;
+                    sizes[title.key.id] = title.size;
+                }
+        } catch (const Cancelled&) {
+            throw;
+        } catch (const Error& error) { // Such as without a cartridge.
+            logLine("Sizes in storage " + std::to_string(place) + ": " + error.what());
+        }
+    }
+    return sizes;
 }
 
 std::vector<std::pair<u64, std::string>> programsOf(const Title& title)

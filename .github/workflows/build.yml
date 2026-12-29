@@ -36,8 +36,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install the compression libraries
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev zlib1g-dev
+
       - name: Test
-        run: make -C tests pc progress
+        run: make -j"$(nproc)" -C tests build/yolo_test && make -C tests pc progress yolo
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

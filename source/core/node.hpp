@@ -91,6 +91,8 @@ struct TreeSize {
     u64 files = 0, folders = 0, bytes = 0;
 };
 /// Counts everything below a node. Folders that cannot be read add to `problems`, if given.
-TreeSize measure(const NodePtr& node, const std::atomic<bool>* cancel = nullptr, std::vector<std::string>* problems = nullptr);
+/// `counting` hears after each folder how far it is.
+TreeSize measure(const NodePtr& node, const std::atomic<bool>* cancel = nullptr, std::vector<std::string>* problems = nullptr,
+    const std::function<void(const TreeSize&)>& counting = nullptr);
 
 } // namespace yadt

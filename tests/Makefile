@@ -7,7 +7,7 @@ WORK     ?= build
 CORE     := $(patsubst ../source/core/%.cpp,build/%.o,$(wildcard ../source/core/*.cpp))
 HEADERS  := $(wildcard ../source/core/*.hpp) ../source/usb/transport.h sample.hpp
 
-all: core files build/serve pc progress
+all: core files build/serve pc progress yolo
 
 build/%.o: ../source/core/%.cpp $(HEADERS)
 	@mkdir -p build
@@ -34,7 +34,12 @@ build/progress_test: build/progress_test.o build/progress.o
 	$(CXX) $(CXXFLAGS) $^ -o $@
 progress: build/progress_test
 	./build/progress_test
+build/yolo_test: build/yolo_test.o build/host_transport.o $(CORE)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
+yolo: build/yolo_test
+	./build/yolo_test $(WORK)/yolo
+	$(PYTHON) yolo_test.py
 
 clean:
 	rm -rf build
-.PHONY: all core files pc progress clean
+.PHONY: all core files pc progress yolo clean

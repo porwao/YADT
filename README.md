@@ -2,7 +2,7 @@
 
 A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
 
-> **This is a prototype.** On a console, the interface, "System data, decrypted" and "System save data" are known to work so far. Saves that the system is using at that moment (2002-0007) are left out. The network, the USB protocol, `yadt.py` and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
+> **This is a prototype.** On a console, the interface, "System data, decrypted" and "System save data" are known to work so far. Saves that the system is using at that moment (2002-0007) are left out. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
 
 > **Do not use version 0.1.0.** Saving or sharing the firmware with it can take all connections of the system's content service. The HOME Menu then waits for ever, and only a restart helps. Since 0.2.0, YADT shares one connection for each storage.
 
@@ -21,6 +21,7 @@ Only dump what you own, and do not share it.
 | | System data and system programs, decrypted | |
 | **NAND** | Boot partitions, user data, and every other partition that can be read | Read-only, after cheeky-nands |
 | **Extras** | Saves, system saves, album, cartridge parts, icons, list of games, play time, user pictures, fonts, console report | Reading the parts of a cartridge switches it to raw reading. If a game on it does not start afterwards, take it out and put it in again |
+| **[YOLO Dump](#yolo-dump)** | All of the above at once | Shows its size first. Cannot be stopped |
 
 And it can **install a saved update** again. The console's own system does that, for that one game, after you confirm it.
 
@@ -52,12 +53,30 @@ The buttons and the touchscreen both work.
 python3 yadt.py 192.168.1.20 --code 123456 list Games
 python3 yadt.py 192.168.1.20 --code 123456 get "Games/My Game [...]" dumps
 python3 yadt.py 192.168.1.20 --code 123456 nand backup
+python3 yadt.py 192.168.1.20 --code 123456 yolo dumps
 python3 yadt.py 192.168.1.20 --code 123456 update 0400123412340000 dumps
 python3 yadt.py 192.168.1.20 --code 123456 install "My Game [...][v65536].nsp"
 python3 yadt.py check dumps
 ```
 
 `nand` compares the copy with the console afterwards. The scripts of cheeky-nands work as well, but know no code, so they need it turned off.
+
+## YOLO Dump
+
+One button that tries to dump absolutely everything that YADT can dump, to the PC or to the SD card. Its tab calculates how large that would be, and compares it with the free space on the SD card, before you start anything. YADT asks several times before it begins.
+
+**It can fail at any point, and it can take many hours.** Before you start:
+
+- Plug the console into the wall, and set Auto-Sleep to "Never" in the System Settings under Sleep Mode.
+- Do not touch the console while it runs: not the cable, the SD card, a cartridge or the POWER button.
+- **There is no way to stop it, and the HOME button does nothing until it is over.** The only exception: if nothing at all has moved for five minutes, the HOME button works again, so that a hanging YADT can be closed without shutting the console down.
+
+A part that cannot be read or does not fit is left out, and the next one follows. Small parts come first and the large NAND partitions last. `YOLO report.txt` says what became of each part. If you start it again, YADT can go on with what is missing.
+
+- **PC:** copy the folder "YOLO Dump" over USB, or use `python3 yadt.py <address> --code <code> yolo dumps`. The command fetches everything by itself, warns when the PC has too little space, and goes on after a break. The console is locked from the first byte until the PC has everything, or has asked for nothing for two minutes.
+- **SD card:** goes to `sdmc:/yadt/YOLO Dump`. YADT warns when the space is not enough. On FAT32, files over 4 GiB are split.
+
+Games come decrypted, encrypted, and once more without their update. The same data in other packings (TAR, NUP, `romfs.bin`) is left out. The size is an estimate: how large a game is decrypted shows only while dumping it.
 
 ## NAND dumps are personal
 
@@ -83,7 +102,7 @@ The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/insta
 ```
 git clone --recursive https://github.com/porwao/YADT
 make -j4
-make -C tests pc progress
+make -C tests pc progress yolo
 ```
 
 `source/core` does not depend on the console, `source/console` asks it for data, `source/usb` drives its USB port, `source/ui` is the interface.

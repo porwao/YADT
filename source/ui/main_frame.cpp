@@ -8,6 +8,7 @@
 #include "../core/disk.hpp"
 #include "app.hpp"
 #include "games_tab.hpp"
+#include "yolo_tab.hpp"
 
 namespace yadt::ui {
 
@@ -28,7 +29,7 @@ brls::ListItem* action(const std::string& name, const std::string& description, 
 
 brls::Label* text(const std::string& content) { return new brls::Label(brls::LabelStyle::DESCRIPTION, content, true); }
 
-brls::View* aboutTab()
+brls::View* aboutText()
 {
     auto* list = new brls::List();
     auto* name = new brls::Label(brls::LabelStyle::REGULAR, "YADT - Yet Another Dumper Tool", true);
@@ -230,6 +231,19 @@ brls::View* settingsTab()
     add("Write checksums", &Settings::checksums, "Adds the SHA-256 of every file to a dump.");
     add("Code for the network", &Settings::code, "Only who has the code on the console's screen can connect. The NAND scripts of cheeky-nands know no code, so they need this off. Do that in your own network only.");
     add("Take updates from the PC", &Settings::receive, "While YADT shares, the PC can send update files. Each one is installed only after you confirm it here.");
+    list->addView(action("About YADT", "What it is and whom it owes thanks to.", [] {
+        auto* page = new brls::AppletFrame(true, true);
+        page->setTitle("About YADT");
+        page->setIcon("romfs:/gui_icon.png");
+        page->setFooterText("v" APP_VERSION);
+        page->setContentView(aboutText());
+        page->registerAction("Back", brls::Key::B, [] {
+            brls::Application::popView();
+            return true;
+        });
+        brls::Application::pushView(page);
+        page->rebuildHints();
+    }));
     return list;
 }
 
@@ -247,11 +261,11 @@ MainFrame::MainFrame()
         brls::Logger::error("{}", error.what());
     }
     // More than seven do not fit below each other.
-    addTab("About", aboutTab());
     addTab("Games", gamesTab(titles));
     addTab("Firmware, NAND", systemTab());
     addTab("Updates", updatesTab());
     addTab("Extras", extrasTab());
+    addTab("YOLO Dump", yoloTab(titles));
     addTab("Connections", connectionsTab(titles));
     addTab("Settings", settingsTab());
     registerAction("", brls::Key::B, [] { return true; });

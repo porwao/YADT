@@ -11,5 +11,9 @@ namespace yadt::ui {
 brls::View* gamesTab(const std::vector<console::Title>& titles);
 /// All games as folders, each opened only when somebody looks into it.
 NodePtr allGames(const std::vector<console::Title>& titles);
+/// One game decrypted, as folders. What is missing is in the job's problems.
+NodePtr gameFolder(const console::Title& title, const console::Choice& choice, Job& job);
+/// The installed update as an NSP, from the console's own system.
+NodePtr encryptedUpdate(const console::Title& title);
 
 } // namespace yadt::ui

@@ -4,6 +4,7 @@
 #include "../core/game.hpp"
 #include "../core/job.hpp"
 
+#include <map>
 #include <set>
 
 namespace yadt::console {
@@ -27,7 +28,11 @@ struct Title {
 /// All games, by name. A game without a readable name is listed by its ID.
 std::vector<Title> listTitles(const Job& job);
 
+/// How large the files of each game, update and add-on are, by ID, as they are stored.
+std::map<u64, u64> storedSizes(const Job& job);
+
 struct Choice {
+    bool game = true;         ///< Only for encryptedGame: not just its update and DLC.
     bool update = true;       ///< With the installed update, else the game as it was at first.
     bool addOns = true;
     std::set<u64> programs;   ///< Which programs of the game; empty: all.

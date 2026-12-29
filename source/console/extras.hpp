@@ -11,6 +11,10 @@ struct Extra {
     std::string name, description;
     std::function<NodePtr(Job&)> open;
     std::string warning; ///< Asked before it is dumped; empty: none.
+    /// About how large it is, where opening it to find out would take long or change something.
+    /// Throws an Error if there is nothing to dump.
+    std::function<u64(const Job&)> size;
+    bool last = false;   ///< Whether games may be unreadable after it.
 };
 /// Everything besides games, firmware and NAND that can be saved. All of it is only read.
 std::vector<Extra> listExtras();

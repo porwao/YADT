@@ -6,10 +6,9 @@
 #include "../core/disk.hpp"
 #include "../core/log.hpp"
 #include "../core/output.hpp"
-#include "../core/progress.hpp"
+#include "progress_page.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <fstream>
 #include <thread>
 
@@ -55,114 +54,43 @@ Settings& settings()
 /// Long texts are smaller, or the buttons would be below the screen.
 static brls::Dialog* dialogWith(const std::string& text)
 {
-    if (text.size() < 220 && std::count(text.begin(), text.end(), '\n') < 6)
+    constexpr std::size_t Width = 34, Lines = 7; // What a dialog has room for in large letters.
+    std::size_t lines = 1, column = 0;
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find_first_of(" \n", at), text.size());
+        if (column && column + end - at > Width) {
+            lines++;
+            column = 0;
+        }
+        column += end - at + 1;
+        if (end < text.size() && text[end] == '\n') {
+            lines++;
+            column = 0;
+        }
+        at = end + 1;
+    }
+    if (lines <= Lines)
         return new brls::Dialog(text);
     return new brls::Dialog(new brls::Label(brls::LabelStyle::DESCRIPTION, text, true));
 }
 
-void showDialog(const std::string& text)
+void askWhich(const std::string& text, const std::vector<std::pair<std::string, std::function<void()>>>& answers)
 {
     auto* dialog = dialogWith(text);
-    dialog->addButton("OK", [dialog](brls::View*) { dialog->close(); });
+    for (const auto& answer : answers)
+        dialog->addButton(answer.first, [dialog, run = answer.second](brls::View*) { run ? dialog->close(run) : dialog->close(); });
     dialog->setCancelable(true);
     dialog->open();
 }
+
+void showDialog(const std::string& text) { askWhich(text, { { "OK", nullptr } }); }
 
 void askFirst(const std::string& text, std::function<void()> confirmed)
 {
-    auto* dialog = dialogWith(text);
-    dialog->addButton("Cancel", [dialog](brls::View*) { dialog->close(); });
-    dialog->addButton("Continue", [dialog, confirmed](brls::View*) { dialog->close(confirmed); });
-    dialog->setCancelable(true);
-    dialog->open();
+    askWhich(text, { { "Cancel", nullptr }, { "Continue", std::move(confirmed) } });
 }
 
 namespace {
-
-/// Shows `update`'s text ten times a second, on the thread that draws.
-class Ticker : public brls::RepeatingTask {
-public:
-    explicit Ticker(std::function<void()> update) : RepeatingTask(100), update_(std::move(update)) {}
-    void run(retro_time_t time) override
-    {
-        update_();
-        RepeatingTask::run(time);
-    }
-private:
-    std::function<void()> update_;
-};
-
-class Bar : public brls::View {
-public:
-    Bar() { setHeight(14); }
-    float part = 0; ///< 0 to 1; below 0: not shown.
-    void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
-    {
-        if (part < 0)
-            return;
-        const auto box = [&](float length, NVGcolor color) {
-            nvgBeginPath(vg);
-            nvgFillColor(vg, a(color));
-            nvgRoundedRect(vg, x, y, length, height, height / 2.0f);
-            nvgFill(vg);
-        };
-        box(width, ctx->theme->separatorColor);
-        if (part > 0)
-            box(std::max<float>(height, width * std::min(part, 1.0f)), ctx->theme->listItemValueColor);
-    }
-};
-
-/// A page of text with a progress bar.
-class ProgressPage : public brls::AppletFrame {
-public:
-    explicit ProgressPage(const std::string& title) : AppletFrame(true, true)
-    {
-        setTitle(title);
-        setIcon("romfs:/gui_icon.png");
-        auto* list = new brls::List();
-        headline_ = new brls::Label(brls::LabelStyle::REGULAR, "Starting", true);
-        bar_ = new Bar();
-        details_ = new brls::Label(brls::LabelStyle::DESCRIPTION, " ", true);
-        list->addView(headline_);
-        list->addView(bar_);
-        list->addView(details_);
-        setContentView(list);
-        ticker_ = new Ticker([this] { update(); });
-        ticker_->start();
-    }
-    ~ProgressPage() override { ticker_->stop(); }
-
-protected:
-    virtual void update() = 0;
-    /// `part`: 0 to 1; below 0 for no bar.
-    void show(const std::string& headline, double part, const std::string& details)
-    {
-        if (headline_->getText() != headline)
-            headline_->setText(headline);
-        if (details_->getText() != details)
-            details_->setText(details.empty() ? " " : details);
-        bar_->part = part;
-    }
-
-private:
-    brls::Label* headline_;
-    Bar* bar_;
-    brls::Label* details_;
-    Ticker* ticker_;
-};
-
-/// Seconds since the start of the app.
-double clockTime()
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-std::string timeText(u64 seconds)
-{
-    if (seconds >= 3600)
-        return std::to_string(seconds / 3600) + " h " + std::to_string(seconds / 60 % 60) + " min";
-    return seconds >= 60 ? std::to_string(seconds / 60) + " min" : std::to_string(seconds) + " s";
-}
 
 class JobPage : public ProgressPage {
 public:
@@ -208,13 +136,7 @@ private:
                 return;
             shown_ = true;
             updateActionHint(brls::Key::B, "Back");
-            std::string details;
-            const auto problems = job_.problems();
-            for (std::size_t i = 0; i < problems.size() && i < 12; i++)
-                details += problems[i] + "\n";
-            if (problems.size() > 12)
-                details += "and " + std::to_string(problems.size() - 12) + " more, all in " + console::Root + "/yadt.log";
-            show(result_, -1, details);
+            show(result_, -1, problemText(job_.problems(), std::string(console::Root) + "/yadt.log"));
             rebuildHints();
             return;
         }
@@ -225,11 +147,8 @@ private:
             details += "\n" + std::to_string(static_cast<int>(progress_.part() * 100)) + " %, " + sizeText(done) + " of " + sizeText(total);
             if (filesTotal > 1)
                 details += ", file " + std::to_string(std::min(files + 1, filesTotal)) + " of " + std::to_string(filesTotal);
-            if (progress_.secondsLeft() >= 0) {
-                details += "\n" + (progress_.smallFiles() ? std::to_string(static_cast<u64>(progress_.filesPerSecond() + 0.5)) + " small files per second"
-                                                          : sizeText(progress_.bytesPerSecond()) + "/s");
-                details += ", about " + timeText(progress_.secondsLeft()) + " left";
-            }
+            if (progress_.secondsLeft() >= 0)
+                details += "\n" + speedText(progress_);
         }
         if (const auto problems = job_.problems().size())
             details += "\n" + std::to_string(problems) + (problems == 1 ? " problem so far" : " problems so far");
@@ -361,17 +280,9 @@ private:
 
 } // namespace
 
-/// Without the + button, which would end the app, and what it is doing, at one touch.
-static void open(brls::AppletFrame* page)
-{
-    brls::Application::pushView(page);
-    page->registerAction("", brls::Key::PLUS, [] { return true; }, true);
-    page->rebuildHints();
-}
+void runJob(const std::string& title, std::function<std::string(Job&)> work) { openPage(new JobPage(title, std::move(work))); }
 
-void runJob(const std::string& title, std::function<std::string(Job&)> work) { open(new JobPage(title, std::move(work))); }
-
-void share(ShareRequest request) { open(new SharePage(std::move(request))); }
+void share(ShareRequest request) { openPage(new SharePage(std::move(request))); }
 
 void saveToCard(const std::string& title, const std::string& folder, std::function<NodePtr(Job&)> make)
 {

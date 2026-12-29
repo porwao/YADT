@@ -470,7 +470,7 @@ CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOpti
     makeFolders(folder);
     job.say("Counting files");
     std::vector<std::string> unreadable; // Reported again when copying.
-    const TreeSize size = measure(node, &job.cancel, &unreadable);
+    const TreeSize size = measure(node, &job.cancel, &unreadable, [&job](const TreeSize& soFar) { job.say("Counting files: " + std::to_string(soFar.files)); });
     job.total = size.bytes;
     job.filesTotal = size.files;
     job.toCheck = options.verify ? size.bytes : 0;

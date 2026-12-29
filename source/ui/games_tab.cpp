@@ -108,11 +108,6 @@ NodePtr nupFolder(const Plan& plan, Job& job)
     return Node::folder("NUP", std::move(files));
 }
 
-NodePtr encryptedUpdate(const Title& title)
-{
-    return sharedUpdate(console::installedUpdate(title.id, title.name), console::connectToSystem(title.id));
-}
-
 /// Mods would get into the dump, so ask before.
 void unlessModded(const Plan& plan, std::function<void()> go)
 {
@@ -406,6 +401,19 @@ brls::View* gamesTab(const std::vector<Title>& titles)
         list->addView(item);
     }
     return list;
+}
+
+NodePtr gameFolder(const Title& title, const console::Choice& choice, Job& job)
+{
+    Plan plan;
+    plan.title = title;
+    plan.choice = choice;
+    return make(plan, job, true);
+}
+
+NodePtr encryptedUpdate(const Title& title)
+{
+    return sharedUpdate(console::installedUpdate(title.id, title.name), console::connectToSystem(title.id));
 }
 
 NodePtr allGames(const std::vector<Title>& titles)

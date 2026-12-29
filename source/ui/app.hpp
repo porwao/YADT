@@ -22,6 +22,8 @@ struct Settings {
 Settings& settings();
 
 void showDialog(const std::string& text);
+/// One to three buttons; three have the first one on top. An answer without a function only closes.
+void askWhich(const std::string& text, const std::vector<std::pair<std::string, std::function<void()>>>& answers);
 /// Runs `confirmed` only if the user picks "Continue".
 void askFirst(const std::string& text, std::function<void()> confirmed);
 

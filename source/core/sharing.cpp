@@ -27,6 +27,7 @@ void Sharing::start(Options options)
     stop();
     options_ = std::move(options);
     problems_.clear();
+    yoloDone_ = false;
     const auto attempt = [this](const char* what, const std::function<void()>& run) {
         try {
             run();
@@ -102,6 +103,13 @@ std::string Sharing::api(const HttpRequest& request, Socket& socket)
     if (request.path == "/api/info")
         return std::string("{\"app\":\"YADT\",\"version\":") + jsonText(APP_VERSION) + ",\"ftp\":" + std::to_string(ftpPort())
             + ",\"nand\":" + std::to_string(nandPort()) + ",\"uploads\":" + (options_.inbox.empty() ? "false" : "true") + "}";
+
+    if (request.path == "/api/yolo" || request.path == "/api/yolo-done") {
+        if (options_.yolo.empty())
+            throw Error("Choose \"YOLO Dump\" on the console first, and there \"PC\"");
+        yoloDone_ = request.path == "/api/yolo-done";
+        return options_.yolo;
+    }
 
     if (request.path == "/api/hash") { // To check a large file after getting it in parts.
         const NodePtr node = find(options_.root, query("path"));

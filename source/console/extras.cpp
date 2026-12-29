@@ -3,6 +3,7 @@
 
 #include "../core/archive.hpp"
 #include "../core/log.hpp"
+#include "contents.hpp"
 #include "firmware.hpp"
 #include "readers.hpp"
 
@@ -417,19 +418,54 @@ NodePtr savesOf(u64 application, const std::string& name)
 std::vector<Extra> listExtras()
 {
     const std::string personal = "This has personal data. Do not share it with others.";
+    const auto saves = [](std::vector<FsSaveDataSpaceId> spaces) {
+        return [spaces](const Job&) {
+            u64 size = 0;
+            for (const auto space : spaces) {
+                try {
+                    for (const auto& info : listSaves(space))
+                        size += info.size;
+                } catch (const Error& error) { // Dumping it says so, too.
+                    logLine(error.what());
+                }
+            }
+            return size;
+        };
+    };
+    const auto system = [](NcmContentMetaType type) {
+        return [type](const Job& job) {
+            u64 size = 0;
+            for (const auto& title : storedTitles(NcmStorageId_BuiltInSystem, job))
+                size += title.key.type == type ? title.size : 0;
+            return size;
+        };
+    };
+    const auto cartridgeSize = [](const Job& job) {
+        cartridgeHandle(); // Without a cartridge there is nothing to dump.
+        u64 size = 0;
+        try {
+            for (const auto& title : storedTitles(NcmStorageId_GameCard, job))
+                size += title.size;
+        } catch (const Cancelled&) {
+            throw;
+        } catch (const Error& error) { // It can still be dumped.
+            logLine(error.what());
+        }
+        return 2 * size; // As files and raw.
+    };
     return {
-        { "Save data", "Of all games and users. Read-only.", gameSaves, personal },
-        { "System save data", "The settings and records of the system. Read-only; parts in use are left out.", systemSaves, personal },
+        { "Save data", "Of all games and users. Read-only.", gameSaves, personal, saves({ FsSaveDataSpaceId_User, FsSaveDataSpaceId_SdUser }) },
+        { "System save data", "The settings and records of the system. Read-only; parts in use are left out.", systemSaves, personal, saves({ FsSaveDataSpaceId_System }) },
         { "Album", "Screenshots and videos in the console and on the SD card.", album, "" },
         { "Cartridge", "All parts of the inserted cartridge, as files and raw.", cartridge,
-            "This switches the cartridge to raw reading. If a game on it does not start afterwards, take the cartridge out and put it in again." },
+            "This switches the cartridge to raw reading. If a game on it does not start afterwards, take the cartridge out and put it in again.", cartridgeSize, true },
         { "Icons", "The HOME Menu icon of every game.", icons, "" },
         { "List of games", "IDs, versions and add-ons as a table.", titleList, "" },
         { "Play time", "Hours and number of starts for each game, as a table.", playTime, "" },
         { "User pictures", "The pictures of all users.", pictures, "" },
         { "System fonts", "The console's own fonts.", fonts, "" },
-        { "System data, decrypted", "What the firmware's data titles hold.", [](Job&) { return systemDataFolder(); }, "" },
-        { "System programs, decrypted", "The program files of the firmware.", [](Job&) { return systemProgramsFolder(); }, "" },
+        { "System data, decrypted", "What the firmware's data titles hold.", [](Job&) { return systemDataFolder(); }, "", system(NcmContentMetaType_SystemData) },
+        { "System programs, decrypted", "The program files of the firmware.", [](Job&) { return systemProgramsFolder(); }, "", system(NcmContentMetaType_SystemProgram) },
         { "Console report", "Firmware, storage and how YADT was started. Without the serial number.", report, "" },
     };
 }

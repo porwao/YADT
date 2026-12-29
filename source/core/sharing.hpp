@@ -25,6 +25,8 @@ public:
         std::function<UpdateInfo(u64 application, u32 peer)> shareUpdate;
         /// Bytes free on the SD card.
         std::function<u64()> freeSpace;
+        /// The parts of a YOLO dump for yadt.py (see yoloJson); empty: this is none.
+        std::string yolo;
     };
 
     ~Sharing() { stop(); }
@@ -47,6 +49,8 @@ public:
     u64 files() const;
     /// The file that was asked for last.
     std::string current() const;
+    /// Whether yadt.py has come to the end of the YOLO dump.
+    bool yoloDone() const { return yoloDone_; }
     /// The path of an update that arrived since the last call; empty: none.
     std::string received();
 
@@ -60,6 +64,7 @@ private:
     NandServer nand_;
     std::vector<std::string> problems_;
     bool running_ = false;
+    std::atomic<bool> yoloDone_ { false };
     mutable std::mutex mutex_;
     std::vector<std::string> received_;
     mutable u64 seen_[4] = {};
