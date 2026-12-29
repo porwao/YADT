@@ -41,8 +41,13 @@ struct Choice {
 /// The programs of a game, to choose from: ID and label.
 std::vector<std::pair<u64, std::string>> programsOf(const Title& title);
 
-/// Opens what was chosen of one game. Parts that cannot be read are in its problems; it never gives
-/// the base game's data out as the update's.
+/// Whether YADT was started in the place of this game. The console gives out the data (RomFS) of game
+/// and update as one only then.
+bool canJoin(const Title& title);
+
+/// Opens what was chosen of one game. Parts that cannot be read are in its problems. Where the
+/// console does not give out the updated data, it has the base game, and the update's program files
+/// next to it.
 GameContent readGame(const Title& title, const Choice& choice, Job& job);
 
 /// The encrypted files of the game, its update and DLC as the console stores them, one NSP or folder

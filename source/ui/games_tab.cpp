@@ -2,6 +2,7 @@
 #include "games_tab.hpp"
 
 #include "../console/extras.hpp"
+#include "../console/nsd_contents.hpp"
 #include "../console/session.hpp"
 #include "../console/updates.hpp"
 #include "../core/archive.hpp"
@@ -9,6 +10,7 @@
 #include "../core/nup.hpp"
 #include "app.hpp"
 #include "browse_page.hpp"
+#include "even.hpp"
 
 #include <deque>
 
@@ -18,7 +20,9 @@ using console::Title;
 
 namespace {
 
-enum class Format { Folders, Image, Tar, Nup };
+enum class Format { Folders, Image, Tar, Nsd, Nup };
+
+const char* const InPieces = "\n\nThe SD card cannot hold files over 4 GiB, so it is in pieces. On the PC, python3 yadt.py join puts them together.";
 
 /// What was picked in the window of a game.
 struct Plan {
@@ -36,7 +40,7 @@ void reportProblems(const GameContent& game, Job& job)
         job.problem(problem);
     bool any = false;
     for (const auto& program : game.programs)
-        any |= program.exefs || program.romfs || program.romfsFiles || !program.control.empty();
+        any |= program.exefs || program.romfs || !program.control.empty();
     for (const auto& addOn : game.addOns)
         any |= addOn.romfs != nullptr;
     if (!any)
@@ -61,13 +65,20 @@ NodePtr make(const Plan& plan, Job& job, bool written)
     return tarOf(folder->name() + ".tar", folder, folder->name(), &job.cancel, problem);
 }
 
-/// The format holds one program for each file.
-std::string nupName(const GameContent& game, std::size_t program)
+struct NupFile {
+    std::string name;
+    std::size_t program;
+};
+/// The format holds one program for each file, and only whole ones.
+std::vector<NupFile> nupFiles(const GameContent& game)
 {
-    std::string name = dumpName(game.name, game.id, game.version);
-    if (game.programs.size() > 1)
-        name += " " + game.programs[program].folder;
-    return name + ".nup";
+    std::vector<NupFile> files;
+    for (std::size_t i = 0; i < game.programs.size(); i++)
+        if (!game.programs[i].partial)
+            files.push_back({ dumpName(game.name, game.id, game.version), i });
+    for (auto& file : files)
+        file.name += (files.size() > 1 ? " " + game.programs[file.program].folder : "") + ".nup";
+    return files;
 }
 
 std::string writeNups(const Plan& plan, Job& job)
@@ -77,21 +88,16 @@ std::string writeNups(const Plan& plan, Job& job)
     const std::string folder = std::string(console::Root) + "/Games";
     makeFolders(folder);
     std::string text;
-    for (std::size_t i = 0; i < game.programs.size(); i++) {
-        const std::string path = folder + "/" + nupName(game, i);
+    for (const auto& file : nupFiles(game)) {
+        const std::string path = folder + "/" + file.name;
+        OutputFile out(path + ".part", canHoldLargeFiles(folder) ? 0 : PieceSize);
         try {
-            OutputFile out(path + ".part", canHoldLargeFiles(folder) ? 0 : PieceSize);
-            writeNup(out, packagesOf(game, i), "en-us", job);
+            writeNup(out, packagesOf(game, file.program), "en-us", job);
             if (out.pieces().size() > 1)
                 throw Error("This SD card cannot hold files over 4 GiB (FAT32). Choose folders instead");
-            putInPlace(path);
+            putInPlace(out, path);
         } catch (...) {
-            removeAll(path + ".part");
-            for (int k = 0; k < 64; k++) {
-                char number[16];
-                std::snprintf(number, sizeof(number), ".%02d", k);
-                removeAll(path + ".part" + number);
-            }
+            discard(out);
             throw;
         }
         text += "\n" + path;
@@ -99,13 +105,26 @@ std::string writeNups(const Plan& plan, Job& job)
     return "Done:" + text;
 }
 
+std::string writeNsdFile(const Plan& plan, Job& job)
+{
+    const NsdGame game = console::nsdOf(plan.title, plan.choice, job);
+    NsdOptions options;
+    options.threads = console::cores();
+    options.verify = settings().verify;
+    const NsdResult result = writeNsd(game, std::string(console::Root) + "/Games", options, job);
+    std::string text = "Done: " + sizeText(result.size) + "\n" + result.path;
+    for (const auto& note : result.notes)
+        text += "\n\n" + note;
+    return text + (result.split ? InPieces : "");
+}
+
 NodePtr nupFolder(const Plan& plan, Job& job)
 {
     const GameContent game = console::readGame(plan.title, plan.choice, job);
     reportProblems(game, job);
     Nodes files;
-    for (std::size_t i = 0; i < game.programs.size(); i++)
-        files.push_back(nupOf(nupName(game, i), packagesOf(game, i), "en-us", job));
+    for (const auto& file : nupFiles(game))
+        files.push_back(nupOf(file.name, packagesOf(game, file.program), "en-us", job));
     return Node::folder("NUP", std::move(files));
 }
 
@@ -121,8 +140,26 @@ void unlessModded(const Plan& plan, std::function<void()> go)
     askFirst(text + "\n\nTo dump the unchanged game, move these away first.", std::move(go));
 }
 
+void startNsd(const PlanPtr& plan, bool usb, bool network)
+{
+    if (usb || network)
+        return showDialog("An NSD has to be made on the SD card first: choose \"Save to the SD card\". After that, the PC finds it under \"Connections\", in \"On the SD card\".");
+    const auto write = [](const Plan& plan) { runJob("Dump " + plan.title.name, [plan](Job& job) { return writeNsdFile(plan, job); }); };
+    if (!plan->choice.update || !plan->title.updateVersion || console::canJoin(plan->title))
+        return write(*plan);
+    askWhich("An NSD is always complete, and the console puts the data of game and update together only while the game runs.\n\n"
+             "For all of it, start kaiHEN through this very game, and YADT from there. Or save the game without its update now?",
+        { { "Cancel", nullptr }, { "Without update", [plan, write] {
+             Plan old = *plan;
+             old.choice.update = false;
+             write(old);
+         } } });
+}
+
 void start(const PlanPtr& plan, bool usb, bool network)
 {
+    if (plan->format == Format::Nsd)
+        return startNsd(plan, usb, network);
     const auto go = [plan, usb, network] {
         const std::string name = plan->title.name;
         if (usb || network) {
@@ -159,7 +196,9 @@ brls::View* whatTab(const PlanPtr& plan)
     const Title& title = plan->title;
     if (title.updateVersion) {
         auto* update = new brls::ToggleListItem("With update v" + std::to_string(title.updateVersion), true,
-            "Off: the game as it was at first, v" + std::to_string(title.version) + ".", "Yes", "No");
+            console::canJoin(title) ? "Off: the game as it was at first, v" + std::to_string(title.version) + "."
+                                    : "Now: the whole base game, and next to it the update's program files, icons and texts. The console gives out the updated data only when kaiHEN and YADT are started through this game.",
+            "Yes", "No");
         update->getClickEvent()->subscribe([plan, update](brls::View*) { plan->choice.update = update->getToggleState(); });
         list->addView(update);
     }
@@ -191,7 +230,7 @@ brls::View* whatTab(const PlanPtr& plan)
             std::string text = game.programs.empty() ? "" : "Data from the " + game.programs[0].source + ".\n";
             for (const auto& program : game.programs)
                 text += "\n" + (program.label.empty() ? std::string("Game") : program.label) + ": exefs " + (program.exefs ? "yes" : "NO") + ", romfs "
-                    + (program.romfs || program.romfsFiles ? "yes" : "NO") + ", icon and name " + (program.control.empty() ? "NO" : "yes");
+                    + (program.romfs ? "yes" : "NO") + ", icon and name " + (program.control.empty() ? "NO" : "yes");
             for (const auto& problem : problemsOf(game))
                 job.problem(problem);
             return text;
@@ -211,6 +250,7 @@ brls::View* formatTab(const PlanPtr& plan)
         { Format::Folders, "Folders", "All files as they are in the game, with NACP and icons. Best for mods and translations." },
         { Format::Tar, "TAR", "The same in one file. Faster with games that have many small files." },
         { Format::Image, "Folders, with romfs.bin", "The game's data as the one file that emulators and tools take." },
+        { Format::Nsd, "NSD", "All of the game in one compressed file: every program, exactly as it was. The update takes little room. By Ben216k, and still new, so few tools read it." },
         { Format::Nup, "NUP (not recommended)", NupWarning },
     };
     for (const auto& entry : formats) {
@@ -297,13 +337,13 @@ void openGame(const Title& title)
     const auto plan = std::make_shared<Plan>();
     plan->title = title;
     plan->title.icon.clear();
-    auto* tabs = new brls::TabFrame();
+    auto* tabs = new brls::TabFrame(); // It fades with its window.
     tabs->addTab("What", whatTab(plan));
     tabs->addTab("Format", formatTab(plan));
     tabs->addTab("Start", startTab(plan));
     tabs->addSeparator();
     tabs->addTab("Encrypted, saves", encryptedTab(plan));
-    brls::PopupFrame::open(title.name, tabs, titleId(title.id), "v" + std::to_string(versionOf(*plan)));
+    openWindow(tabs, title.name, titleId(title.id), "v" + std::to_string(versionOf(*plan)));
 }
 
 std::function<bool()> opener(const Title& title)
@@ -411,6 +451,13 @@ brls::View* gamesTab(const std::vector<Title>& titles)
     return list;
 }
 
+std::string gameName(const Title& title)
+{
+    if (!title.updateVersion || console::canJoin(title))
+        return dumpName(title.name, title.id, std::max(title.version, title.updateVersion));
+    return dumpName(title.name, title.id, title.version, title.updateVersion);
+}
+
 NodePtr gameFolder(const Title& title, const console::Choice& choice, Job& job)
 {
     Plan plan;
@@ -437,8 +484,7 @@ NodePtr allGames(const std::vector<Title>& titles)
     for (const auto& title : titles) {
         Title slim = title;
         slim.icon.clear();
-        const u32 version = std::max(title.version, title.updateVersion);
-        folders.push_back(Node::folder(dumpName(title.name, title.id, version), [slim, recent] {
+        folders.push_back(Node::folder(gameName(title), [slim, recent] {
             const std::lock_guard<std::mutex> lock(recent->mutex);
             for (const auto& game : recent->games)
                 if (game.first == slim.id)

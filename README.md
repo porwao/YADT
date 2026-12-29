@@ -2,7 +2,7 @@
 
 A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
 
-> **This is a prototype.** On a console, the interface, "System data, decrypted" and "System save data" are known to work so far. Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
+> **This is a prototype.** On a console, the interface, the file browser, "System data, decrypted" and "System save data" are known to work so far. New in 0.5.0 and not yet tried on one: reading games other than the running one, NSD, and the NAND as files. Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
 
 > **Do not use version 0.1.0.** Saving or sharing the firmware with it can take all connections of the system's content service. The HOME Menu then waits for ever, and only a restart helps. Since 0.2.0, YADT shares one connection for each storage.
 
@@ -14,13 +14,16 @@ Only dump what you own, and do not share it.
 |---|---|---|
 | **Games** | Switch 1 and Switch 2, digital and cartridge: exefs, romfs, NACP, icons, logo, manual | Decrypted, as folders, as TAR, or with `romfs.bin` |
 | | Base game, with or without the update, with or without DLC | You choose which program of a collection or a Switch 2 Edition |
+| | NSD: the whole game in one compressed file | [Always complete](#nsd), by Ben216k |
 | | Single files or folders of a game | "Pick single files" in the window of a game shows what is inside. Goes to `sdmc:/yadt/Files` |
 | | NUP | [Not recommended](#nup) |
 | **Encrypted** | The installed update as NSP | The console's own system hands it out, as in ShareBridge |
 | | Game, update and DLC as NSP or NCA | Experimental: whether a Switch 2 allows this is unknown |
 | **Firmware** | All NCAs of the installed firmware, each checked against its ID | |
 | | System data and system programs, decrypted | |
-| **NAND** | Boot partitions, user data, and every other partition that can be read | Read-only, after cheeky-nands |
+| **NAND, raw** | Boot partitions, user data, and every other partition that can be read | Read-only, after cheeky-nands |
+| **NAND, decrypted** | The partitions as files: system, user, calibration, safe mode, all or one | Read-only. Which ones open is [up to the console](#nand-as-files) |
+| | Single files or folders of the NAND | "Look into the NAND" is a browser like the one for games |
 | **Extras** | Saves, system saves, album, cartridge parts, icons, list of games, play time, play history, error reports, user pictures, fonts, console report | Reading the parts of a cartridge switches it to raw reading. If a game on it does not start afterwards, take it out and put it in again |
 | **[YOLO Dump](#yolo-dump)** | All of the above at once | Shows its size first. Cannot be stopped |
 
@@ -36,7 +39,7 @@ And it can **install a saved update** again. The console's own system does that,
 
 Copy `yadt.nro` to `sdmc:/switch/` and start it from the homebrew menu.
 
-Many Switch 2 games give out the files of their update, and some give out any files, only while they are running. YADT tells you when that is so. Start kaiHEN through that very game then, and YADT from there.
+YADT reads every game, whichever one kaiHEN was started through. The one exception is the **data (romfs) of an update**: the console puts it together with the game's only while that game runs. For another game, YADT saves the whole base game in `game`, and the update's program files, icons and logo next to it in `game_update`. To get the updated data as well, start kaiHEN through that very game, and YADT from there.
 
 The buttons and the touchscreen both work.
 
@@ -77,11 +80,26 @@ A part that cannot be read or does not fit is left out, and the next one follows
 - **PC:** copy the folder "YOLO Dump" over USB, or use `python3 yadt.py <address> --code <code> yolo dumps`. The command fetches everything by itself, warns when the PC has too little space, and goes on after a break. The console is locked from the first byte until the PC has everything, or has asked for nothing for two minutes.
 - **SD card:** goes to `sdmc:/yadt/YOLO Dump`. YADT warns when the space is not enough. On FAT32, files over 4 GiB are split.
 
-Games come decrypted, encrypted, and once more without their update. The same data in other packings (TAR, NUP, `romfs.bin`) is left out. The size is an estimate: how large a game is decrypted shows only while dumping it.
+Games come decrypted and encrypted, and the one that YADT was started through once more without its update. The same data in other packings (TAR, NUP, `romfs.bin`) is left out. The size is an estimate: how large a game is decrypted shows only while dumping it.
+
+## NSD
+
+[NSD](https://github.com/Ben216k/NSD) is a new format by Ben216k that keeps a whole game in one compressed file: every program, icon and manual of the base game, its update and its DLC, each exactly as it was. An update is stored as the difference to the game, so it takes little room, and there are hashes to tell a good dump from a bad one. YADT writes it with that project's own library, so the same game gives the same file in every tool.
+
+- **It is always complete.** If one thing cannot be read, there is no file, and YADT says why. So a game with an update needs kaiHEN started through that game. For the game without its update, any start will do.
+- Mods must not be active. YADT refuses, and names them.
+- It has to be made on the SD card. After that, the PC gets it under "Connections" as well.
+- The format is young, so few tools read it yet. Its `nsdtool` unpacks it on a PC.
+
+## NAND as files
+
+The console encrypts most partitions of its storage, and does not give out raw decrypted copies of them. It does open some of them as files, which it decrypts by itself. On a real Switch 2, [All That Is Kept There](https://github.com/CriticalThinkingHorizon/AllThatIsKeptThereNX2) has read the system partition and the calibration files that way. For the user and safe mode partitions, nobody has written down yet whether it works. YADT tries, and says so if the console refuses.
+
+Files that the console is using at that moment, such as open system saves, stay locked and are left out. Games and firmware in there are NCAs with an encryption of their own; to read those, dump the game or the firmware instead.
 
 ## NAND dumps are personal
 
-They have your console's own keys, its calibration data and your personal data. Never upload one, not even to get help. YADT cannot write a dump back.
+Raw or as files, they have your console's own keys, its calibration data and your personal data. Never upload one, not even to get help. YADT cannot write a dump back.
 
 ## NUP
 
@@ -89,11 +107,13 @@ NUP is a file format made with the help of AI that is mostly used by pirates, an
 
 ## Known limits
 
+- Nobody has found a way to read the data of an update while another game runs, KaiDump and nsd-dump included. See "Installing".
 - NUP files have not been compared with another NUP reader yet.
-- Mods in kaiHEN's `contents` folder can end up in a dump. YADT warns you before.
+- Mods in kaiHEN's `contents` folder can end up in a dump. YADT warns you before. The modules that kaiHEN and its plugins add to a game's program files (`subsdk`) are left out.
 - **Updates of Switch 1 games cannot be read decrypted**, as KaiDump found out: the console joins them with the game only while it runs, and kaiHEN runs in Switch 2 games only. The same goes for the Switch 1 version of a Switch 2 Edition. Turn "With update" off to dump the base game. The update itself can still be saved as an encrypted NSP.
 - Games that keep all their data in the update cannot be dumped while the update cannot be read.
-- DLC updates are not included.
+- Updates of DLC are only in an NSD.
+- Of a downloaded game, the console can delete the files that its update replaces. Then the base game alone cannot be dumped any more, and YADT says so.
 - Save an update before the console offers a newer one: only the installed one can be had.
 
 ## Building
@@ -103,8 +123,10 @@ The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/insta
 ```
 git clone --recursive https://github.com/porwao/YADT
 make -j4
-make -C tests pc progress yolo records browse
+make -C tests pc progress yolo records browse nsd added
 ```
+
+The tests need zlib and OpenSSL.
 
 `source/core` does not depend on the console, `source/console` asks it for data, `source/usb` drives its USB port, `source/ui` is the interface.
 
@@ -114,9 +136,10 @@ make -C tests pc progress yolo records browse
 - cheeky-nands by ave, for the NAND (MIT)
 - ShareBridge by Cristonimus, for updates (MIT)
 - OunceMTP, for USB (ISC)
+- [NSD](https://github.com/Ben216k/NSD) by Ben216k, for the format, its library, and what nsd-dump knows about opening a game's files (MIT)
 - nup by a55uka, for the NUP format (MIT)
 - [tegra_slopemu](https://github.com/Malev0/tegra_slopemu) and Ozone by Malev0, for what they found out about the Switch 2's system services, such as its new cartridge commands
-- [All That Is Kept There](https://github.com/CriticalThinkingHorizon/AllThatIsKeptThereNX2) by Critical Thinking Horizon, for finding out how a Switch 2 gives out its error reports and play history. A good choice to look at them on the console itself.
+- [All That Is Kept There](https://github.com/CriticalThinkingHorizon/AllThatIsKeptThereNX2) by Critical Thinking Horizon, for finding out how a Switch 2 gives out its error reports and play history, and the system partition. A good choice to look at them on the console itself.
 - KaiDump, for showing the ways to a game's files. YADT's code is written anew.
 
 Their licences are in `licenses/`. YADT is under the [GPL-3.0](LICENSE).

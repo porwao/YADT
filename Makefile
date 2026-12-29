@@ -22,7 +22,7 @@ DATA		:=	data
 INCLUDES	:=	source
 APP_TITLE	:=	YADT
 APP_AUTHOR	:=	YADT contributors
-APP_VERSION	:=	0.4.0
+APP_VERSION	:=	0.5.0
 TARGET		:=	yadt
 
 ROMFS				:=	resources
@@ -44,7 +44,7 @@ ARCH	:=	$(SWITCH2_CPU) -mtp=soft -fPIE
 CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
 			$(ARCH) $(DEFINES)
 
-CFLAGS	+=	$(INCLUDE) -D__SWITCH__ \
+CFLAGS	+=	$(INCLUDE) -I$(TOPDIR)/$(NSD)/third_party/zstd -D__SWITCH__ \
 			-DBOREALIS_RESOURCES="\"$(BOREALIS_RESOURCES)\"" \
 			-DAPP_VERSION="\"$(APP_VERSION)\"" \
 			-DAPP_TITLE="\"$(APP_TITLE)\"" -DAPP_TITLE_LOWER="\"$(TARGET)\""
@@ -55,7 +55,7 @@ CXXFLAGS	:= $(CFLAGS) -std=gnu++17 -fexceptions -Wno-reorder
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lzstd -lz -lnx
+LIBS	:= -lz -lnx
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -64,6 +64,15 @@ LIBS	:= -lzstd -lz -lnx
 LIBDIRS	:= $(PORTLIBS) $(LIBNX)
 
 include $(TOPDIR)/$(BOREALIS_PATH)/library/borealis.mk
+
+#---------------------------------------------------------------------------------
+# The library of the NSD format, with the Zstandard that comes with it: every tool has to use the same
+# version, or the same game would give different files. YADT uses it for everything else, too.
+#---------------------------------------------------------------------------------
+NSD			:=	lib/nsd
+NSD_FILES	:=	$(patsubst $(TOPDIR)/$(NSD)/%.c,%,$(wildcard $(addprefix $(TOPDIR)/$(NSD)/,lib/*.c third_party/zstd/common/*.c \
+				third_party/zstd/compress/*.c third_party/zstd/decompress/*.c)))
+NSD_OBJECTS	:=	$(addprefix nsd_,$(addsuffix .o,$(subst /,_,$(NSD_FILES))))
 
 #---------------------------------------------------------------------------------
 # no real need to edit anything past this point unless you need to add additional
@@ -179,6 +188,7 @@ endif
 else
 .PHONY:	all
 
+OFILES	+=	$(NSD_OBJECTS)
 DEPENDS	:=	$(OFILES:.o=.d)
 
 #---------------------------------------------------------------------------------
@@ -205,6 +215,13 @@ $(OUTPUT).nso	:	$(OUTPUT).elf
 endif
 
 $(OUTPUT).elf	:	$(OFILES)
+
+define NSD_RULE
+nsd_$(subst /,_,$(1)).o	:	$(TOPDIR)/$(NSD)/$(1).c
+	@echo nsd/$(1).c
+	@$(CC) -MMD -MP $(CFLAGS) -std=gnu11 -DZSTD_DISABLE_ASM -c $$< -o $$@
+endef
+$(foreach file,$(NSD_FILES),$(eval $(call NSD_RULE,$(file))))
 
 $(OFILES_SRC)	: $(HFILES_BIN)
 

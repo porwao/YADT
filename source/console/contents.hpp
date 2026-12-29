@@ -12,6 +12,9 @@ namespace yadt::console {
 /// to end checks it against its ID, which is made from its content.
 Nodes encryptedFiles(NcmStorageId place, const Job& job);
 
+/// One such file. `check`: compare it with its ID, too.
+NodePtr encryptedFile(NcmStorageId place, const NcmContentId& id, u64 size, bool check = true);
+
 struct StoredTitle {
     NcmContentMetaKey key;
     u64 size; ///< Of its files together.

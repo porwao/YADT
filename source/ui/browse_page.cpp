@@ -72,7 +72,7 @@ void addEntries(brls::List* list, const std::shared_ptr<const Nodes>& nodes, std
 
 brls::AppletFrame* newPage(const std::string& title)
 {
-    auto* page = new brls::AppletFrame(true, true);
+    auto* page = new Even<brls::AppletFrame>(true, true);
     page->setTitle(title);
     page->setIcon("romfs:/gui_icon.png");
     return page;
@@ -93,17 +93,13 @@ void openGroup(std::shared_ptr<const Nodes> nodes, std::size_t first, std::size_
 }
 
 /// A folder. It is listed in a thread, because the console can take a while for that.
-class FolderPage : public brls::AppletFrame {
+class FolderPage : public Even<brls::AppletFrame> {
 public:
     /// `above` is empty for the top, which cannot be saved as a whole: that is a normal dump.
-    FolderPage(const std::string& title, std::function<NodePtr(Job&)> make, Path above) : AppletFrame(true, true), path_(std::move(above))
+    FolderPage(const std::string& title, std::function<NodePtr(Job&)> make, Path above) : Even(true, true), path_(std::move(above))
     {
         setTitle(title);
         setIcon("romfs:/gui_icon.png");
-        list_ = new brls::List();
-        state_ = text("Opening");
-        list_->addView(state_);
-        setContentView(list_);
         registerAction("Back", brls::Key::B, [this] {
             closing_ = true;
             job_.cancel = true;
@@ -121,6 +117,18 @@ public:
             }
             ready_ = true;
         });
+        // Most folders are listed in no time. Those come up complete, without "Opening" first.
+        for (int i = 0; i < 20 && !ready_; i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (ready_ && nodes_) {
+            shown_ = true;
+            list_ = entries();
+        } else {
+            list_ = new brls::List();
+            state_ = text("Opening");
+            list_->addView(state_);
+        }
+        setContentView(list_);
         ticker_ = new Ticker([this] { update(); });
         ticker_->start();
     }
@@ -138,7 +146,7 @@ private:
         if (left_)
             return;
         if (!ready_) {
-            state_->setText("Stopping");
+            state_->setText("Stopping"); // There is one: only a listed folder has none.
             return;
         }
         left_ = true;
@@ -161,6 +169,17 @@ private:
             state_->setText("This did not work.\n\n" + error_);
             return;
         }
+        auto* old = list_;
+        list_ = entries();
+        state_ = nullptr;
+        setContentView(list_);
+        brls::Application::giveFocus(list_->getDefaultFocus());
+        old->willDisappear(true);
+        delete old;
+    }
+
+    brls::List* entries()
+    {
         const bool top = path_.empty();
         path_.push_back(folder_->name());
         const std::string missing = problemText(job_.problems(), std::string(console::Root) + "/yadt.log", 3);
@@ -180,19 +199,12 @@ private:
         addEntries(list, nodes_, 0, nodes_->size(), path_);
         if (nodes_->empty())
             list->addView(text("This folder is empty."));
-
-        auto* old = list_;
-        list_ = list;
-        state_ = nullptr;
-        setContentView(list);
-        brls::Application::giveFocus(list->getDefaultFocus());
-        old->willDisappear(true);
-        delete old;
+        return list;
     }
 
     Path path_;
     brls::List* list_;
-    brls::Label* state_; ///< Until the folder is shown.
+    brls::Label* state_ = nullptr; ///< Until the folder is shown.
     Job job_;
     std::thread thread_;
     std::atomic<bool> ready_ { false };

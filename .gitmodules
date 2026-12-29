@@ -1,3 +1,6 @@
 [submodule "lib/borealis"]
 	path = lib/borealis
 	url = https://github.com/HamletDuFromage/borealis
+[submodule "lib/nsd"]
+	path = lib/nsd
+	url = https://github.com/Ben216k/NSD

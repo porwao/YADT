@@ -1,14 +1,25 @@
 # Tests that run on a PC (Linux): make -C tests -j4
 CXX      ?= g++
 CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined
-LIBS     := -lz -lzstd -lpthread
+LIBS     := -lz -lcrypto -lpthread
+NSD      := ../lib/nsd
 PYTHON   ?= python3
 WORK     ?= build
 CORE     := $(patsubst ../source/core/%.cpp,build/%.o,$(wildcard ../source/core/*.cpp))
 HEADERS  := $(wildcard ../source/core/*.hpp) ../source/usb/transport.h sample.hpp
+CXXFLAGS += -I$(NSD)/third_party/zstd
+# NSD's library, with the Zstandard that comes with it: every writer has to use the same version.
+CORE     += $(patsubst $(NSD)/lib/%.c,build/nsd/%.o,$(wildcard $(NSD)/lib/*.c)) \
+            $(patsubst $(NSD)/third_party/zstd/%.c,build/nsd/zstd/%.o,$(wildcard $(NSD)/third_party/zstd/*/*.c))
 
-all: core files build/serve pc progress yolo records browse
+all: core files build/serve pc progress yolo records browse nsd added
 
+build/nsd/zstd/%.o: $(NSD)/third_party/zstd/%.c
+	@mkdir -p $(@D)
+	$(CC) -O2 -DZSTD_DISABLE_ASM -c $< -o $@
+build/nsd/%.o: $(NSD)/lib/%.c $(NSD)/lib/nsd.h $(NSD)/lib/internal.h
+	@mkdir -p $(@D)
+	$(CC) -std=gnu11 -O2 -g -D_FILE_OFFSET_BITS=64 -I$(NSD)/third_party/zstd -c $< -o $@
 build/%.o: ../source/core/%.cpp $(HEADERS)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -47,7 +58,15 @@ build/browse_test: build/browse_test.o build/host_transport.o $(CORE)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
 browse: build/browse_test
 	./build/browse_test $(WORK)/browse
+build/nsd_test: build/nsd_test.o build/host_transport.o $(CORE)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
+nsd: build/nsd_test
+	./build/nsd_test $(WORK)/nsd_out
+build/added_test: build/added_test.o build/host_transport.o $(CORE)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
+added: build/added_test
+	./build/added_test $(WORK)/added
 
 clean:
 	rm -rf build
-.PHONY: all core files pc progress yolo records browse clean
+.PHONY: all core files pc progress yolo records browse nsd added clean

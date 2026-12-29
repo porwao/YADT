@@ -49,5 +49,8 @@ Nodes openPfs0(const NodePtr& file);
 /// Reads the console's data directly instead of through a mounted device, which limits paths to
 /// 768 bytes and the number of games open at once.
 Nodes openRomfs(const NodePtr& image);
+/// Whether it has the header of a RomFS, with tables that fit in it. A game that was downloaded together
+/// with an update can lack what the update replaces, and the console gives out anything in its place.
+bool isRomfs(const NodePtr& image);
 
 } // namespace yadt

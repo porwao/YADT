@@ -25,7 +25,7 @@ public:
     }
 };
 
-ProgressPage::ProgressPage(const std::string& title) : AppletFrame(true, true)
+ProgressPage::ProgressPage(const std::string& title) : Even(true, true)
 {
     setTitle(title);
     setIcon("romfs:/gui_icon.png");
@@ -43,7 +43,7 @@ ProgressPage::ProgressPage(const std::string& title) : AppletFrame(true, true)
 
 ProgressPage::~ProgressPage() { ticker_->stop(); }
 
-void ProgressPage::show(const std::string& headline, double part, const std::string& details)
+void ProgressPage::tell(const std::string& headline, double part, const std::string& details)
 {
     if (headline_->getText() != headline)
         headline_->setText(headline);

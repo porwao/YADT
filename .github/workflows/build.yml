@@ -36,11 +36,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install the compression libraries
-        run: sudo apt-get update && sudo apt-get install -y libzstd-dev zlib1g-dev
+      - name: Fetch the NSD library
+        run: git submodule update --init --depth 1 lib/nsd
+
+      - name: Install the libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev
 
       - name: Test
-        run: make -j"$(nproc)" -C tests build/yolo_test build/records_test build/browse_test && make -C tests pc progress yolo records browse
+        run: make -j"$(nproc)" -C tests build/yolo_test build/records_test build/browse_test build/nsd_test build/added_test && make -C tests pc progress yolo records browse nsd added
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

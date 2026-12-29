@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <borealis.hpp>
+
+namespace yadt::ui {
+
+/// borealis fades the frame, the title and the content of a page each by itself, and some colors not
+/// at all, so that parts of a page were there before others. This fades the whole page as one.
+template <typename Page>
+class Even : public Page {
+public:
+    using Page::Page;
+    void show(std::function<void(void)> done, bool animated = true, brls::ViewAnimation animation = brls::ViewAnimation::FADE) override
+    {
+        brls::View::show(std::move(done), animated, animation);
+        showing_ = true;
+        if (waiting_)
+            willAppear(reset_);
+    }
+    void hide(std::function<void(void)> done, bool animated = true, brls::ViewAnimation animation = brls::ViewAnimation::FADE) override
+    {
+        brls::View::hide(std::move(done), animated, animation);
+        showing_ = false;
+    }
+    /// borealis calls this while the page before still fades out, and that would lose its button hints
+    /// at once. So it waits until this page shows.
+    void willAppear(bool reset = false) override
+    {
+        waiting_ = !showing_;
+        reset_ = reset;
+        if (!waiting_)
+            Page::willAppear(reset);
+    }
+    void frame(brls::FrameContext* ctx) override
+    {
+        const float shown = this->alpha;
+        if (shown <= 0 || shown >= 1) { // Also when it does not show: it gets its layout there.
+            Page::frame(ctx);
+            return;
+        }
+        this->alpha = 1;
+        nvgSave(ctx->vg);
+        nvgGlobalAlpha(ctx->vg, shown);
+        Page::frame(ctx);
+        nvgRestore(ctx->vg);
+        this->alpha = shown;
+    }
+
+protected:
+    /// In milliseconds, for each of the two pages, which come one after the other.
+    unsigned getShowAnimationDuration(brls::ViewAnimation) override { return 140; }
+
+private:
+    bool showing_ = false, waiting_ = false, reset_ = false;
+};
+
+/// Shows a page in a window over what is there now. Looks like borealis' PopupFrame.
+void openWindow(brls::AppletFrame* page, const std::string& title, const std::string& left, const std::string& right);
+
+} // namespace yadt::ui

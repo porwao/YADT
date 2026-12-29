@@ -9,10 +9,10 @@
 
 namespace yadt {
 
-std::string dumpName(const std::string& name, u64 id, u32 version)
+std::string dumpName(const std::string& name, u64 id, u32 version, u32 partsOf)
 {
     const std::string safe = safeName(name, true);
-    return (safe.empty() ? "" : safe + " ") + "[" + titleId(id) + "][v" + std::to_string(version) + "]";
+    return (safe.empty() ? "" : safe + " ") + "[" + titleId(id) + "][v" + std::to_string(version) + "]" + (partsOf ? " with parts of v" + std::to_string(partsOf) : "");
 }
 
 std::string buildId(const NodePtr& exefs)
@@ -63,6 +63,8 @@ static std::string describe(const GameContent& game)
             text += "  build ID " + id + "\n";
         for (const auto& problem : program.problems)
             text += "  MISSING: " + problem + "\n";
+        for (const auto& note : program.notes)
+            text += "  " + note + "\n";
     }
     for (const auto& addOn : game.addOns) {
         text += "\nDLC " + titleId(addOn.id) + " v" + std::to_string(addOn.version) + (addOn.name.empty() ? "" : " " + addOn.name) + "\n";
@@ -84,8 +86,6 @@ NodePtr folderOf(const GameContent& game, const FolderOptions& options)
         if (program.exefs)
             parts.push_back(program.exefs->name() == "exefs" ? program.exefs : Node::renamed(program.exefs, "exefs"));
         addRomfs(parts, program.romfs, options);
-        if (!program.romfs && program.romfsFiles)
-            parts.push_back(Node::renamed(program.romfsFiles, "romfs"));
         for (const auto& file : program.control)
             parts.push_back(controlFile(file));
         for (const auto& extra : program.extras)
@@ -104,7 +104,7 @@ NodePtr folderOf(const GameContent& game, const FolderOptions& options)
         top.push_back(Node::folder("dlc", std::move(addOns)));
     top.insert(top.end(), game.more.begin(), game.more.end());
     top.push_back(Node::text("info.txt", describe(game)));
-    return Node::folder(dumpName(game.name, game.id, game.version), std::move(top));
+    return Node::folder(dumpName(game.name, game.id, game.version, game.partsOf), std::move(top));
 }
 
 std::vector<NupPackage> packagesOf(const GameContent& game, std::size_t index)
@@ -117,9 +117,9 @@ std::vector<NupPackage> packagesOf(const GameContent& game, std::size_t index)
         const auto& program = game.programs[index];
         NupPackage package;
         package.id = program.id ? program.id : game.id;
-        package.version = game.version;
+        package.version = program.version ? program.version : game.version;
         package.exefs = program.exefs;
-        package.romfs = program.romfs ? romfsOf(program.romfs) : program.romfsFiles;
+        package.romfs = romfsOf(program.romfs);
         package.name = game.name;
         for (const auto& file : program.control) {
             if (file->name() == "control.nacp")

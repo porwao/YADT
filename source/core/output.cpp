@@ -93,7 +93,7 @@ OutputFile::OutputFile(std::string path, u64 pieceSize) : path_(std::move(path))
 OutputFile::~OutputFile()
 {
     if (file_ >= 0)
-        close(file_);
+        ::close(file_);
 }
 
 std::string OutputFile::piecePath(u64 index) const
@@ -115,7 +115,7 @@ void OutputFile::openPiece(u64 index)
     for (; count_ < index; count_++) {
         const std::string skipped = piecePath(count_);
         const int file = open(skipped.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (file < 0 || close(file))
+        if (file < 0 || ::close(file))
             fail("Cannot create", skipped);
     }
     file_ = open(path.c_str(), index < count_ ? O_WRONLY : O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -125,13 +125,15 @@ void OutputFile::openPiece(u64 index)
     count_ = std::max(count_, index + 1);
 }
 
+void OutputFile::close() { closePiece(); }
+
 void OutputFile::closePiece()
 {
     if (file_ < 0)
         return;
     const int file = file_;
     file_ = -1;
-    if (close(file))
+    if (::close(file))
         fail("Cannot write", piecePath(piece_));
 }
 
@@ -463,6 +465,34 @@ void putInPlace(const std::string& path)
     struct stat info;
     if (stat(path.c_str(), &info))
         fail("Not on the SD card after writing:", path);
+}
+
+bool putInPlace(const OutputFile& out, const std::string& path)
+{
+    const auto pieces = out.pieces();
+    removeAll(path);
+    for (u64 i = 0; i < pieces.size(); i++) {
+        char number[24] = "";
+        if (pieces.size() > 1)
+            std::snprintf(number, sizeof(number), ".%02llu", static_cast<unsigned long long>(i));
+        removeAll(path + number);
+        if (rename(pieces[i].c_str(), (path + number).c_str()))
+            fail("Cannot rename", pieces[i]);
+        struct stat info;
+        if (stat((path + number).c_str(), &info))
+            fail("Not on the SD card after writing:", path + number);
+    }
+    return pieces.size() > 1;
+}
+
+void discard(OutputFile& out)
+{
+    try {
+        out.close();
+    } catch (const Error&) { // It gets deleted anyway.
+    }
+    for (const auto& piece : out.pieces())
+        removeAll(piece);
 }
 
 CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOptions& options, Job& job)

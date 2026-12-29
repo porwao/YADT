@@ -7,6 +7,7 @@
 #include "../console/session.hpp"
 #include "../core/disk.hpp"
 #include "app.hpp"
+#include "browse_page.hpp"
 #include "games_tab.hpp"
 #include "yolo_tab.hpp"
 
@@ -39,7 +40,7 @@ brls::View* aboutText()
                        "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it."));
     list->addView(new brls::Header("Thanks to"));
     list->addView(text("borealis and the Locale Switcher (interface), cheeky-nands by ave (NAND), ShareBridge by Cristonimus (updates), OunceMTP (USB), "
-                       "nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0 and All That Is Kept There by Critical Thinking Horizon (the Switch 2's services), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
+                       "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0 and All That Is Kept There by Critical Thinking Horizon (the Switch 2's services), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
     return list;
 }
 
@@ -108,23 +109,42 @@ void shareNand(bool usb)
     });
 }
 
+/// Partitions as files: all of them, or the one with this number.
+brls::ListItem* saveFiles(const std::string& name, const std::string& description, int only = -1)
+{
+    return action(name, description, [name, only] {
+        askFirst(NandWarning, [name, only] { saveToCard(name, "NAND", [only](Job& job) { return console::nandFiles(job, only); }); });
+    });
+}
+
 void addNand(brls::List* list)
 {
-    list->addView(new brls::Header("NAND"));
-    list->addView(text("Raw copies of the console's internal storage. A full copy is as large as the storage itself, 256 GB, so it fits only on a PC or a large card."));
+    list->addView(new brls::Header("NAND, decrypted"));
+    list->addView(text("The console's internal storage as files, decrypted by the console itself. What the console is using at the moment, such as open system saves, "
+                       "stays locked. Installed games and the firmware's files are in there too, and those have an encryption of their own."));
+    list->addView(action("Look into the NAND", "Folder by folder, read-only, to save single files or folders.", [] {
+        askFirst(NandWarning, [] { browse("NAND", [](Job& job) { return console::nandFiles(job); }); });
+    }));
+    list->addView(saveFiles("Save all of it as files", "Every partition below, each in a folder of its own. Can be as large as all installed games."));
+    list->addView(saveFiles("Save only the system partition", "SYSTEM: the installed firmware, settings and system saves.", 31));
+    list->addView(saveFiles("Save only the user partition", "USER: installed games, saves and the album in the console.", 30));
+    list->addView(saveFiles("Save only the calibration files", "PRODINFOF.", 28));
+    list->addView(saveFiles("Save only the safe mode partition", "SAFE: what the console starts when something is wrong.", 29));
+    list->addView(new brls::Header("NAND, raw"));
+    list->addView(text("Exact copies of the internal storage. A full copy is as large as the storage itself, 256 GB, so it fits only on a PC or a large card."));
     list->addView(action("Send over WiFi or LAN", "With checksums, and resuming after a break. Best with yadt.py.", [] { shareNand(false); }));
     list->addView(action("Send over USB", "The partitions show up as files on the PC.", [] { shareNand(true); }));
     list->addView(action("Save the full copy to the SD card", "The two boot partitions and the user data, which hold everything else.", [] { saveNand(false); }));
     list->addView(action("Save every readable partition", "Also those that are inside the others.", [] { saveNand(true); }));
-    list->addView(action("Save the calibration files", "PRODINFOF as files.", [] {
-        askFirst(NandWarning, [] { saveToCard("Calibration files", "NAND", [](Job&) { return console::calibrationFiles(); }); });
-    }));
     list->addView(action("List the partitions", "What this console lets YADT read.", [] {
         runJob("Partitions", [](Job& job) {
             std::string lines;
             for (const auto& partition : console::findPartitions(job))
                 lines += std::to_string(partition.id) + "  " + partition.name + "  "
                     + (partition.image ? sizeText(partition.size) : "locked, " + resultText(partition.result)) + "\n";
+            lines += "\nAs files:\n";
+            for (const auto& partition : console::findFilePartitions())
+                lines += std::to_string(partition.id) + "  " + partition.name + "  " + (partition.files ? "opens" : "locked, " + resultText(partition.result)) + "\n";
             return lines;
         });
     }));
@@ -232,7 +252,7 @@ brls::View* settingsTab()
     add("Code for the network", &Settings::code, "Only who has the code on the console's screen can connect. The NAND scripts of cheeky-nands know no code, so they need this off. Do that in your own network only.");
     add("Take updates from the PC", &Settings::receive, "While YADT shares, the PC can send update files. Each one is installed only after you confirm it here.");
     list->addView(action("About YADT", "What it is and whom it owes thanks to.", [] {
-        auto* page = new brls::AppletFrame(true, true);
+        auto* page = new Even<brls::AppletFrame>(true, true);
         page->setTitle("About YADT");
         page->setIcon("romfs:/gui_icon.png");
         page->setFooterText("v" APP_VERSION);

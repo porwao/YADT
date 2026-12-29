@@ -429,4 +429,20 @@ Nodes openRomfs(const NodePtr& image)
     return romfsFolder(romfs, 0);
 }
 
+bool isRomfs(const NodePtr& image)
+{
+    u8 header[0x50];
+    if (image->size() < sizeof(header))
+        return false;
+    image->open()->read(0, header, sizeof(header));
+    if (getLe<u64>(header) != sizeof(header))
+        return false;
+    for (int i = 1; i < 9; i += 2) {
+        const u64 offset = getLe<u64>(header + 8 * i), size = getLe<u64>(header + 8 * (i + 1));
+        if (offset > image->size() || size > image->size() - offset)
+            return false;
+    }
+    return getLe<u64>(header + 72) <= image->size();
+}
+
 } // namespace yadt

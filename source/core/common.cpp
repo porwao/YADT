@@ -78,6 +78,8 @@ std::string resultHint(u32 result)
         case 0x39a02: case 0x339a02: return "the system does not know this program";
         case 0x1491: case 0x691: return "the licence is not ready; start kaiHEN through this very game and try again";
         case 0x202: return "not found";
+        case 0x408: return "the system does not find this program there";
+        case 0x235e02: return "the system knows this file under another program";
         case 0x219: return "";
         case 0xd401: return "the app asked for memory that it does not have";
         case 0x6e410: return "the system's sharing service was busy (2016-0892)";

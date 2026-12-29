@@ -2,8 +2,8 @@
 #pragma once
 
 #include "../core/progress.hpp"
+#include "even.hpp"
 
-#include <borealis.hpp>
 #include <functional>
 #include <string>
 #include <vector>
@@ -26,7 +26,7 @@ private:
 class Bar;
 
 /// A page of text with a progress bar, for something that runs.
-class ProgressPage : public brls::AppletFrame {
+class ProgressPage : public Even<brls::AppletFrame> {
 public:
     explicit ProgressPage(const std::string& title);
     ~ProgressPage() override;
@@ -35,7 +35,7 @@ protected:
     /// Called ten times a second.
     virtual void update() = 0;
     /// `part`: 0 to 1; below 0 for no bar.
-    void show(const std::string& headline, double part, const std::string& details);
+    void tell(const std::string& headline, double part, const std::string& details);
 
 private:
     brls::Label* headline_;

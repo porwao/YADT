@@ -65,8 +65,14 @@ YoloParts findParts(const std::vector<Title>& titles, Job& job)
     for (const auto& partition : console::findPartitions(job))
         if (partition.image)
             parts.push_back({ "NAND", partition.name, partition.size > 0xffffffff ? LargePartitions : Small, partition.size, [image = partition.image](Job&) { return image; } });
-    const auto calibration = [](Job&) { return console::calibrationFiles(); };
-    parts.push_back({ "NAND", "Calibration files", Small, sizeOfTree([&] { return calibration(job); }), calibration });
+    for (const auto& partition : console::findFilePartitions()) {
+        // As files, a partition is the same again, but decrypted. The one for the user has the games
+        // and is large, though the console holds back what it is using.
+        if (!partition.files)
+            continue;
+        const u64 size = sizeOfTree([&] { return partition.files; });
+        parts.push_back({ "NAND", partition.files->name(), size > 0xffffffff ? LargePartitions : Small, size, [files = partition.files](Job&) { return files; } });
+    }
 
     job.say("Games");
     const auto sizes = console::storedSizes(job);
@@ -88,8 +94,10 @@ YoloParts findParts(const std::vector<Title>& titles, Job& job)
                 return gameFolder(*slim, choice, job);
             };
         };
+        // Without a way to the updated data, this has the whole base game, and not much of the update.
+        const bool joined = !title.updateVersion || console::canJoin(title);
         const std::string name = dumpName(title.name, title.id, std::max(title.version, title.updateVersion));
-        parts.push_back({ "Games", name, Games, game + update + addOns, folderWith({}) });
+        parts.push_back({ "Games", gameName(title), Games, game + (joined ? update : 0) + addOns, folderWith({}) });
         // The system hands out updates on every console. For the rest there is only the direct way.
         console::Choice direct;
         direct.update = false;
@@ -106,7 +114,7 @@ YoloParts findParts(const std::vector<Title>& titles, Job& job)
                     return console::encryptedGame(*slim, only, true, job);
                 }
             } });
-            if (game) {
+            if (game && joined) {
                 console::Choice old;
                 old.update = old.addOns = false;
                 parts.push_back({ "Games without their update", dumpName(title.name, title.id, title.version), BaseGames, game, folderWith(old) });
@@ -183,7 +191,7 @@ private:
         if (status.failed)
             details += "\n" + std::to_string(status.failed) + (status.failed == 1 ? " part" : " parts") + " could not be saved so far";
         details += std::string("\n\n") + (locked_ && !home_->locked() ? Silence : HandsOff);
-        show("YOLO Dump is running", progress_.part(), details);
+        tell("YOLO Dump is running", progress_.part(), details);
     }
 
     void finish()
@@ -197,7 +205,7 @@ private:
             + ". \"" + YoloDump::Report + "\" there says what became of each part.\n";
         if (status.split)
             details += "Files over 4 GiB are in pieces. On the PC, python3 yadt.py join puts them together.\n";
-        show(text, -1, details + "\n" + problemText(dump_.problems(), std::string(console::Root) + "/yadt.log", 6));
+        tell(text, -1, details + "\n" + problemText(dump_.problems(), std::string(console::Root) + "/yadt.log", 6));
         registerAction("Back", brls::Key::B, [] {
             brls::Application::popView();
             return true;
@@ -274,7 +282,7 @@ private:
     void update() override
     {
         if (!error_.empty()) {
-            show("This did not work", -1, error_);
+            tell("This did not work", -1, error_);
             return;
         }
         const double now = clockTime();
@@ -316,7 +324,7 @@ private:
             if (!problems_.empty())
                 text += "\n" + std::to_string(problems_.size()) + (problems_.size() == 1 ? " problem" : " problems") + " so far. The last one:\n" + problems_.back();
         }
-        show(done ? "YOLO Dump finished: the PC has everything it could get" : home_ ? "YOLO Dump is running" : bytes ? "Waiting for the PC" : "Everything is ready for the PC: about " + sizeText(size_),
+        tell(done ? "YOLO Dump finished: the PC has everything it could get" : home_ ? "YOLO Dump is running" : bytes ? "Waiting for the PC" : "Everything is ready for the PC: about " + sizeText(size_),
             home_ ? progress_.part() : -1, text);
     }
 

@@ -28,6 +28,7 @@ public:
     void finish(u64 size);
     /// The files it is made of.
     std::vector<std::string> pieces() const;
+    void close();
 
 private:
     std::string piecePath(u64 index) const;
@@ -66,5 +67,10 @@ CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOpti
 
 /// Puts a finished file or folder "<path>.part" in place of `path`, and checks that it is there.
 void putInPlace(const std::string& path);
+/// The same for a finished file that may be in pieces, "<path>.part.00" and so on. Returns whether
+/// it stays in pieces: one alone gets the plain name.
+bool putInPlace(const OutputFile& out, const std::string& path);
+/// Deletes a file that did not get finished.
+void discard(OutputFile& out);
 
 } // namespace yadt

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
-// Which ways lead to a game's files on a Switch 2 is known from KaiDump and from kaiHEN. The code
-// here is written anew.
 #include "games.hpp"
 
+#include "../core/added.hpp"
+#include "../core/archive.hpp"
 #include "../core/log.hpp"
 #include "../core/nacp.hpp"
 #include "contents.hpp"
-#include "licences.hpp"
+#include "game_files.hpp"
 #include "readers.hpp"
 
 #include <algorithm>
@@ -18,285 +17,113 @@ namespace yadt::console {
 
 namespace {
 
-/// The RomFS of a program. libounce has no name for this type.
-constexpr auto ProgramData = static_cast<FsFileSystemType>(1);
-
-struct Content {
-    NcmContentInfo info = {};
-    NcmStorageId place = NcmStorageId_None;
-    char path[FS_MAX_PATH] = {};
-    u64 program = 0;
-    NcmRightsId rights = {}; ///< Which licence it needs; zero for none.
-    u8 attributes() const { return info.attr & FsContentAttributes_All; }
-};
-
-struct Meta {
-    NcmContentMetaKey key = {};
-    NcmStorageId place = NcmStorageId_None;
-    std::vector<Content> contents;
-    explicit operator bool() const { return place != NcmStorageId_None; }
-    const Content* find(u8 type, u8 offset) const
-    {
-        for (const auto& content : contents)
-            if (content.info.content_type == type && content.info.id_offset == offset)
-                return &content;
-        return nullptr;
-    }
-};
-
-const NcmStorageId places[] = { NcmStorageId_GameCard, NcmStorageId_SdCard, NcmStorageId_BuiltInUser };
-
-/// The newest version of a game, update or add-on that is on this console.
-Meta findMeta(u64 id)
-{
-    Meta found;
-    for (const auto place : places) {
-        NcmContentMetaDatabase database;
-        if (R_FAILED(ncmOpenContentMetaDatabase(&database, place)))
-            continue;
-        NcmContentMetaKey key = {};
-        if (R_SUCCEEDED(ncmContentMetaDatabaseGetLatestContentMetaKey(&database, &key, id)) && (!found || key.version > found.key.version)) {
-            NcmContentInfo infos[64];
-            s32 count = 0;
-            if (R_SUCCEEDED(ncmContentMetaDatabaseListContentInfo(&database, &count, infos, 64, &key, 0))) {
-                found.key = key;
-                found.place = place;
-                found.contents.clear();
-                for (s32 i = 0; i < count; i++) {
-                    Content content;
-                    content.info = infos[i];
-                    content.place = place;
-                    found.contents.push_back(content);
-                }
-            }
-        }
-        ncmContentMetaDatabaseClose(&database);
-    }
-    NcmContentStorage storage;
-    if (found && R_SUCCEEDED(ncmOpenContentStorage(&storage, found.place))) {
-        for (auto& content : found.contents) {
-            ncmContentStorageGetPath(&storage, content.path, sizeof(content.path), &content.info.content_id);
-            if (R_FAILED(ncmContentStorageGetProgramId(&storage, &content.program, &content.info.content_id, static_cast<FsContentAttributes>(content.attributes()))))
-                content.program = (id & ~0xfffULL) + content.info.id_offset;
-            if (R_FAILED(ncmContentStorageGetRightsIdFromContentId(&storage, &content.rights, &content.info.content_id, static_cast<FsContentAttributes>(content.attributes()))))
-                content.rights = {};
-        }
-        ncmContentStorageClose(&storage);
-    }
-    return found;
-}
-
-/// The raw data of a content. libounce has no name for this command.
-OpenedData openStorage(const Content& content, FsFileSystemType type)
-{
-    const struct {
-        u8 attributes;
-        u8 padding[3];
-        u32 type;
-    } in = { content.attributes(), {}, static_cast<u32>(type) };
-    return openWith<OpenedData>(206, in, "Cannot open the files", content.path);
-}
-
-/// Tells the console's path service for a moment that a program is in another file, and puts back
-/// what was there. Nothing is stored: this is the service's memory only.
-class Registration {
-public:
-    Registration(u64 program, const Content& content) : program_(program)
-    {
-        check(lrInitialize(), "Cannot open the path service");
-        Result result = lrOpenRegisteredLocationResolver(&resolver_);
-        if (R_SUCCEEDED(result)) {
-            open_ = true;
-            had_ = R_SUCCEEDED(resolve());
-            result = put(content.path, content.attributes());
-        }
-        if (R_FAILED(result)) {
-            close();
-            check(result, "Cannot tell the console where the program is");
-        }
-        set_ = true;
-    }
-    ~Registration() { close(); }
-    Registration(const Registration&) = delete;
-    Registration& operator=(const Registration&) = delete;
-private:
-    Result resolve()
-    {
-        return serviceDispatchInOut(&resolver_.s, 0, program_, before_.attributes,
-            .buffer_attrs = { SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_Out },
-            .buffers = { { before_.path, sizeof(before_.path) } },
-        );
-    }
-    Result put(const char* path, u8 attributes)
-    {
-        struct {
-            u64 program, owner;
-            u8 attributes[16];
-        } in = { program_, program_, {} };
-        in.attributes[0] = attributes;
-        return serviceDispatchIn(&resolver_.s, 1, in,
-            .buffer_attrs = { SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_In },
-            .buffers = { { path, FS_MAX_PATH } },
-        );
-    }
-    void close()
-    {
-        if (open_) {
-            const Result result = !set_ ? 0 : had_ ? put(before_.path, before_.attributes[0]) : serviceDispatchIn(&resolver_.s, 2, program_);
-            if (R_FAILED(result))
-                logLine("The path of " + titleId(program_) + " was not put back: " + resultText(result));
-            serviceClose(&resolver_.s);
-        }
-        lrExit();
-        open_ = false;
-    }
-    u64 program_;
-    LrRegisteredLocationResolver resolver_ = {};
-    struct {
-        u8 attributes[16];
-        char path[FS_MAX_PATH];
-    } before_ = {};
-    bool open_ = false, had_ = false, set_ = false;
-};
-
-NodePtr openExefs(const Content& content, bool registered)
-{
-    const Content copy = content;
-    const auto open = [copy, registered] {
-        std::unique_ptr<Registration> registration;
-        if (registered)
-            registration = std::make_unique<Registration>(copy.program, copy);
-        return openProgram(copy.program, copy.place, copy.attributes(), "Cannot open the program files (exefs)");
-    };
-    const NodePtr node = fileSystemNode("exefs", open);
-    node->children(); // So that a problem shows now, and not in the middle of the dump.
-    return node;
-}
-
-NodePtr openFiles(const std::string& name, const Content& content, FsFileSystemType type)
-{
-    const Content copy = content;
-    const auto open = [copy, type] {
-        const auto with = [&](u8 attributes) {
-            const struct {
-                u8 attributes;
-                u8 padding[3];
-                u32 type;
-                u64 program;
-            } in = { attributes, {}, static_cast<u32>(type), copy.program };
-            return openWith<OpenedFiles>(10, in, "Cannot open the files", copy.path); // OpenFileSystemWithId
-        };
-        try {
-            return with(FsContentAttributes_All);
-        } catch (const Error&) {
-            return with(copy.attributes());
-        }
-    };
-    open();
-    return fileSystemNode(name, open);
-}
-
-/// The program that kaiHEN started YADT in the place of.
-u64 ownProgram()
-{
-    u64 id = 0;
-    svcGetInfo(&id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
-    return id;
-}
-
-/// The files of game and update as one, as the running game sees them. The system gives them only to
-/// the game itself, so YADT must run in its place.
-FsStorage openOwnStorage(u64 program)
-{
-    static Service session = {};
-    static bool ready = false;
-    if (!ready) {
-        Handle handle;
-        check(smGetServiceOriginal(&handle, smEncodeName("fsp-srv")), "Cannot open the file system service");
-        serviceCreate(&session, handle);
-        const u64 pid = 0;
-        const Result result = serviceDispatchIn(&session, 1, pid, .in_send_pid = true);
-        if (R_FAILED(result)) {
-            serviceClose(&session);
-            check(result, "Cannot open the file system service");
-        }
-        ready = true; // Kept open: the storages belong to it.
-    }
-    FsStorage storage = {};
-    const u8 index = program & 0xff;
-    check(index ? serviceDispatchIn(&session, 205, index, .out_num_objects = 1, .out_objects = &storage.s)
-                : serviceDispatch(&session, 200, .out_num_objects = 1, .out_objects = &storage.s), "Cannot open the files of game and update");
-    return storage;
-}
-
 void readRomfs(Program& program, const Content* base, const Content* update)
 {
-    if (!update) {
-        const Content copy = *base;
-        program.romfs = dataNode("romfs.bin", [copy] { return openStorage(copy, ProgramData); });
-        return;
-    }
-    if ((ownProgram() & ~0xfffULL) == (program.id & ~0xfffULL)) {
+    if (update && joins(*update)) {
         const u64 id = program.id;
-        program.romfs = dataNode("romfs.bin", [id] { return openOwnStorage(id); });
+        program.romfs = dataNode("romfs.bin", [id] { return openJoined(id); });
         return;
     }
-    if (!base) { // Only the update has this program, so its files are complete.
-        const Content copy = *update;
-        program.romfs = dataNode("romfs.bin", [copy] { return openStorage(copy, ProgramData); });
-        return;
+    // When only the update has this program, its data can be complete, or only the changes to another one.
+    const Content copy = update ? *update : *base;
+    const NodePtr romfs = dataNode("romfs.bin", [copy] { return openStorage(copy, ProgramData); });
+    bool whole = false;
+    try {
+        whole = isRomfs(romfs) && !openRomfs(romfs).empty();
+    } catch (const Error& error) {
+        logLine(titleId(program.id) + ": " + error.what());
     }
-    const u64 id = program.id;
-    const auto open = [id] {
-        const struct {
-            u32 type;
-            u32 padding;
-            u64 program;
-        } in = { static_cast<u32>(ProgramData), 0, id };
-        return openWith<OpenedFiles>(7, in, "Cannot open the files of game and update"); // OpenFileSystemWithPatch
-    };
-    open();
-    program.romfsFiles = fileSystemNode("romfs", open);
+    if (!whole)
+        throw Error(update ? "The console puts the data of game and update together only while the game runs. " + joinAdvice(program.id)
+                           : "The console keeps only those files of the base game that its update does not replace");
+    program.romfs = romfs;
 }
 
-/// What helps when the files of `program` with its update cannot be read.
-std::string adviceFor(u64 program)
-{
-    if (program >> 56 == 4)
-        return ". Starting kaiHEN through this very game, and YADT from there, makes its updated files readable";
-    // The console joins update and game only while it runs, and kaiHEN runs in Switch 2 games only.
-    return ". The update of a Switch 1 game cannot be read decrypted. Turn \"With update\" off for the base game, or save the update as NSP";
-}
+using Licences = std::function<bool()>;
 
-/// Has the system load the licences of a title. Returns whether it loaded any.
-bool loadLicences(const Meta& meta, u64 application)
-{
-    bool any = false;
-    std::set<std::string> tried;
-    for (const auto& content : meta.contents)
-        if (tried.insert(hex(&content.rights.rights_id, sizeof(content.rights.rights_id))).second)
-            any |= loadLicence(content.rights, application);
-    return any;
-}
-
-constexpr u32 NoLicence = 0x7d802;
-
-/// `licences`: loads what `run` may need, and tells whether there was something.
-template <typename F>
-void attempt(std::vector<std::string>& problems, const std::string& part, const std::string& advice, const std::function<bool()>& licences, F run)
+void attempt(std::vector<std::string>& problems, const std::string& part, const Licences& licences, const std::function<void()>& run)
 {
     try {
-        try {
-            run();
-        } catch (const Error& error) {
-            if ((error.code & 0x3fffff) != NoLicence || !licences())
-                throw;
-            run();
-        }
+        withLicences(licences, run);
+    } catch (const Cancelled&) {
+        throw;
     } catch (const Error& error) {
-        problems.push_back(part + ": " + error.what() + advice);
+        problems.push_back(part + ": " + error.what());
         logLine(problems.back());
     }
+}
+
+/// Leaves out what kaiHEN adds to the program files of every game.
+NodePtr withoutAdded(const NodePtr& exefs, std::vector<std::string>& notes)
+{
+    const AddedModules added = findAdded(exefs->children(), "sdmc:");
+    if (!added.doubt.empty())
+        notes.push_back("Note on exefs: " + added.doubt);
+    if (added.names.empty())
+        return exefs;
+    std::string list;
+    for (const auto& name : added.names)
+        list += (list.empty() ? "" : ", ") + name;
+    notes.push_back("Left out of exefs, because kaiHEN or a plugin of it adds them and they are not the game's: " + list);
+    return Node::folder("exefs", [exefs, names = added.names] {
+        Nodes files = exefs->children();
+        files.erase(std::remove_if(files.begin(), files.end(), [&names](const NodePtr& file) { return names.count(file->name()); }), files.end());
+        return files;
+    }, false);
+}
+
+/// Opens the parts of a program: those of the update where it has them, else those of the base game.
+/// Either can be empty.
+void readParts(Program& program, const Meta& base, const Meta& update, const Owner& owner, const Licences& licences)
+{
+    const Content* const first = base.program(program.id);
+    const Content* const second = update.program(program.id);
+    const Content& newest = second ? *second : *first;
+    program.version = second ? update.key.version : base.key.version;
+    program.source = !second ? "base game v" + std::to_string(base.key.version)
+        : first ? "base game with update v" + std::to_string(update.key.version) : "update v" + std::to_string(update.key.version);
+    // The data first: it shows whether the console has this version whole.
+    if (program.partial)
+        program.problems.push_back("romfs: the console puts the data of game and update together only while the game runs, so of the update there are only the program files (exefs). "
+            + joinAdvice(program.id));
+    else
+        attempt(program.problems, "romfs", licences, [&] { readRomfs(program, first, second); });
+    attempt(program.problems, "exefs", licences, [&] { program.exefs = withoutAdded(openExefs(newest, owner), program.notes); });
+
+    const u8 offset = newest.info.id_offset;
+    const auto part = [&](u8 type) {
+        const Content* content = update.find(type, offset);
+        if (!content)
+            content = base.find(type, offset);
+        return content ? content : (base ? base : update).find(type, 0);
+    };
+    if (const Content* control = part(NcmContentType_Control))
+        attempt(program.problems, "icon and name", licences, [&] { program.control = openFiles("control", *control, FsFileSystemType_ContentControl)->children(); });
+    // The logo at the start of the game is in a part of its own, which not every game has.
+    try {
+        program.extras.push_back(openFiles("logo", newest, FsFileSystemType_Logo));
+    } catch (const Error& error) {
+        logLine("No logo in " + titleId(program.id) + ": " + error.what());
+    }
+    if (program.partial)
+        return; // The rest is in the base game's folder, and an update may hold only the changes to it.
+    if (const Content* manual = part(NcmContentType_HtmlDocument))
+        attempt(program.problems, "manual", licences, [&] { program.extras.push_back(openFiles("manual", *manual, FsFileSystemType_ContentManual)); });
+    if (const Content* legal = part(NcmContentType_LegalInformation))
+        attempt(program.problems, "legal information", licences, [&] { program.extras.push_back(openFiles("legal", *legal, FsFileSystemType_ContentManual)); });
+}
+
+/// The version as players know it, from the NACP that goes with a program.
+std::string versionIn(const Nodes& control)
+{
+    try {
+        for (const auto& file : control)
+            if (file->name() == "control.nacp")
+                return parseNacp(file->readAll()).displayVersion;
+    } catch (const Error& error) {
+        logLine(std::string("NACP: ") + error.what());
+    }
+    return "";
 }
 
 /// Program folders and labels. Titles for both consoles have the version for each.
@@ -338,14 +165,6 @@ std::vector<Program> findPrograms(const Meta& base, const Meta& update)
     return programs;
 }
 
-const Content* programContent(const Meta& meta, u64 id)
-{
-    for (const auto& content : meta.contents)
-        if (content.info.content_type == NcmContentType_Program && content.program == id)
-            return &content;
-    return nullptr;
-}
-
 void readControl(Title& title)
 {
     static std::vector<u8> buffer(sizeof(NacpStruct) + 0x100000); // Icons for Switch 2 can be large.
@@ -380,7 +199,7 @@ void readControl(Title& title)
 std::vector<Title> listTitles(const Job& job)
 {
     std::map<u64, Title> titles;
-    for (const auto place : places) {
+    for (const auto place : GamePlaces) {
         NcmContentMetaDatabase database;
         if (R_FAILED(ncmOpenContentMetaDatabase(&database, place)))
             continue;
@@ -427,7 +246,7 @@ std::vector<Title> listTitles(const Job& job)
 std::map<u64, u64> storedSizes(const Job& job)
 {
     std::map<u64, u64> sizes;
-    for (const auto place : places) {
+    for (const auto place : GamePlaces) {
         try {
             std::map<u64, u32> versions; // Only the newest one counts.
             for (const auto& title : storedTitles(place, job))
@@ -443,6 +262,8 @@ std::map<u64, u64> storedSizes(const Job& job)
     }
     return sizes;
 }
+
+bool canJoin(const Title& title) { return runsAs(title.id); }
 
 std::vector<std::pair<u64, std::string>> programsOf(const Title& title)
 {
@@ -465,8 +286,6 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
         throw Error("This game's data is not on the console. Is its cartridge inserted?");
     if (!base)
         game.notes.push_back("The game itself is not on this console, only its update.");
-    game.version = update ? update.key.version : base.key.version;
-    const std::string source = update ? "base game with update v" + std::to_string(update.key.version) : "base game v" + std::to_string(base.key.version);
     if (!choice.update && title.updateVersion)
         game.notes.push_back("Update v" + std::to_string(title.updateVersion) + " is installed, but the base game was chosen.");
 
@@ -474,37 +293,40 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
         const bool first = loadLicences(base, title.id), second = loadLicences(update, title.id);
         return first || second;
     };
+    const Owner owner = { title.id, base ? base.place : update.place };
     for (auto& program : findPrograms(base, update)) {
         job.check();
         if (!choice.programs.empty() && !choice.programs.count(program.id))
             continue;
-        const Content* const first = programContent(base, program.id);
-        const Content* const second = programContent(update, program.id);
-        program.source = source;
-        const std::string advice = second ? adviceFor(program.id) : "";
-        attempt(program.problems, "exefs", advice, licences, [&] { program.exefs = openExefs(second ? *second : *first, second || program.id != title.id); });
-        attempt(program.problems, "romfs", advice, licences, [&] { readRomfs(program, first, second); });
-        const u8 offset = second ? second->info.id_offset : first->info.id_offset;
-        const auto part = [&](u8 type) {
-            const Content* content = update.find(type, offset);
-            if (!content)
-                content = base.find(type, offset);
-            return content ? content : base.find(type, 0);
+        const auto add = [&](Program& whole) {
+            game.version = std::max(game.version, whole.version);
+            if (const std::string version = versionIn(whole.control); !version.empty())
+                game.displayVersion = version;
+            game.programs.push_back(std::move(whole));
         };
-        if (const Content* control = part(NcmContentType_Control))
-            attempt(program.problems, "icon and name", "", licences, [&] { program.control = openFiles("control", *control, FsFileSystemType_ContentControl)->children(); });
-        // The logo at the start of the game is in a part of its own, which not every game has.
-        try {
-            program.extras.push_back(openFiles("logo", second ? *second : *first, FsFileSystemType_Logo));
-        } catch (const Error& error) {
-            logLine("No logo in " + titleId(program.id) + ": " + error.what());
+        const Content* const second = update.program(program.id);
+        if (!base.program(program.id) || !second || joins(*second)) {
+            readParts(program, base, update, owner, licences);
+            add(program);
+            continue;
         }
-        if (const Content* manual = part(NcmContentType_HtmlDocument))
-            attempt(program.problems, "manual", "", licences, [&] { program.extras.push_back(openFiles("manual", *manual, FsFileSystemType_ContentManual)); });
-        if (const Content* legal = part(NcmContentType_LegalInformation))
-            attempt(program.problems, "legal information", "", licences, [&] { program.extras.push_back(openFiles("legal", *legal, FsFileSystemType_ContentManual)); });
-        game.programs.push_back(std::move(program));
+        // The console gives out the joined data only to the running game. So this is the base game as
+        // a whole, and next to it what can be read of the update: never a mixture of both.
+        Program newer = program;
+        newer.partial = true;
+        newer.folder += "_update";
+        newer.label += (newer.label.empty() ? "Update v" : ", update v") + std::to_string(update.key.version);
+        if (program.label.empty())
+            program.label = "Base game";
+        readParts(program, base, Meta(), owner, licences);
+        add(program);
+        readParts(newer, Meta(), update, owner, licences);
+        game.partsOf = update.key.version;
+        game.programs.push_back(std::move(newer));
     }
+
+    if (game.partsOf == game.version)
+        game.partsOf = 0; // Such as with a Switch 2 Edition, whose other version is whole.
 
     for (const auto& installed : choice.addOns ? title.addOns : std::vector<InstalledAddOn>()) {
         job.check();
@@ -514,7 +336,7 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
         addOn.name = title.name + " DLC " + std::to_string(installed.id & 0xfff);
         const Meta meta = findMeta(installed.id);
         addOn.source = "add-on v" + std::to_string(meta.key.version);
-        attempt(addOn.problems, "data", "", [&] { return loadLicences(meta, title.id); }, [&] {
+        attempt(addOn.problems, "data", [&] { return loadLicences(meta, title.id); }, [&] {
             const Content* const data = meta.find(NcmContentType_Data, 0);
             if (!data)
                 throw Error("It has no data of its own; it only unlocks something in the game");

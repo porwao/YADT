@@ -49,7 +49,10 @@ struct Database {
 
 class ContentReader : public Reader {
 public:
-    ContentReader(std::shared_ptr<Storage> storage, const NcmContentId& id, u64 size) : storage_(std::move(storage)), id_(id), size_(size) {}
+    ContentReader(std::shared_ptr<Storage> storage, const NcmContentId& id, u64 size, bool check = true)
+        : storage_(std::move(storage)), id_(id), size_(size), hashed_(check ? 0 : ~0ULL)
+    {
+    }
     void read(u64 offset, void* data, std::size_t size) override
     {
         const u64 start = offset;
@@ -75,7 +78,7 @@ public:
 private:
     std::shared_ptr<Storage> storage_;
     NcmContentId id_;
-    u64 size_, hashed_ = 0;
+    u64 size_, hashed_;
     Sha256 hash_;
 };
 
@@ -140,6 +143,11 @@ Nodes encryptedFiles(NcmStorageId place, const Job& job)
     }
     std::sort(files.begin(), files.end(), [](const NodePtr& a, const NodePtr& b) { return a->name() < b->name(); });
     return files;
+}
+
+NodePtr encryptedFile(NcmStorageId place, const NcmContentId& id, u64 size, bool check)
+{
+    return Node::file(hex(&id, sizeof(id)) + ".nca", size, [place, id, size, check] { return std::make_unique<ContentReader>(openedStorage(place), id, size, check); });
 }
 
 std::vector<StoredTitle> storedTitles(NcmStorageId place, const Job& job)

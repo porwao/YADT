@@ -70,8 +70,8 @@ static brls::Dialog* dialogWith(const std::string& text)
         at = end + 1;
     }
     if (lines <= Lines)
-        return new brls::Dialog(text);
-    return new brls::Dialog(new brls::Label(brls::LabelStyle::DESCRIPTION, text, true));
+        return new Even<brls::Dialog>(text);
+    return new Even<brls::Dialog>(new brls::Label(brls::LabelStyle::DESCRIPTION, text, true));
 }
 
 void askWhich(const std::string& text, const std::vector<std::pair<std::string, std::function<void()>>>& answers)
@@ -136,7 +136,7 @@ private:
                 return;
             shown_ = true;
             updateActionHint(brls::Key::B, "Back");
-            show(result_, -1, problemText(job_.problems(), std::string(console::Root) + "/yadt.log"));
+            tell(result_, -1, problemText(job_.problems(), std::string(console::Root) + "/yadt.log"));
             rebuildHints();
             return;
         }
@@ -152,7 +152,7 @@ private:
         }
         if (const auto problems = job_.problems().size())
             details += "\n" + std::to_string(problems) + (problems == 1 ? " problem so far" : " problems so far");
-        show(stopping_ ? "Stopping" : "Working. Do not take out the SD card or a cartridge.", total ? progress_.part() : -1, details);
+        tell(stopping_ ? "Stopping" : "Working. Do not take out the SD card or a cartridge.", total ? progress_.part() : -1, details);
     }
 
     Job job_;
@@ -221,15 +221,15 @@ private:
     void update() override
     {
         if (!ready_) {
-            show("Preparing", -1, job_.current());
+            tell("Preparing", -1, job_.current());
             return;
         }
         if (job_.cancel) {
-            show("Stopped", -1, "Press B to go back.");
+            tell("Stopped", -1, "Press B to go back.");
             return;
         }
         if (!error_.empty()) {
-            show("This did not work", -1, error_);
+            tell("This did not work", -1, error_);
             return;
         }
         std::string text;
@@ -260,7 +260,7 @@ private:
         progress_.update(clockTime(), { bytes, 0 }, {});
         if (bytes)
             text += sizeText(bytes) + " sent or received, " + std::to_string(sharing_.files()) + " files done, " + sizeText(progress_.bytesPerSecond()) + "/s\n" + sharing_.current();
-        show("Sharing until you press B", -1, text);
+        tell("Sharing until you press B", -1, text);
 
         const std::string received = sharing_.received();
         if (!received.empty())

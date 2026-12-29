@@ -62,13 +62,57 @@ bool isWholeStorage(u32 id) { return id == 0 || id == 10 || id == 20; }
 
 bool isUnique(u32 id) { return id == 27 || id == 28 || isWholeStorage(id); }
 
-NodePtr calibrationFiles()
+static FilePartition openFilePartition(u32 id)
 {
-    return fileSystemNode("CalibrationFile", [] {
+    FilePartition partition;
+    partition.id = id;
+    for (const auto& known : names)
+        if (known.id == id)
+            partition.name = known.name;
+    const NodePtr files = fileSystemNode(partition.name + " files", [id] {
         const char path[FS_MAX_PATH] = {};
-        const u32 id = FsBisPartitionId_CalibrationFile;
-        return openWith<OpenedFiles>(11, id, "Cannot open the calibration files", path); // OpenBisFileSystem
+        return openWith<OpenedFiles>(11, id, "Cannot open the partition's files", path); // OpenBisFileSystem
     });
+    try {
+        files->children();
+        partition.files = files;
+    } catch (const Error& error) {
+        partition.result = error.code;
+        partition.problem = partition.name + ": " + error.what();
+    }
+    return partition;
+}
+
+std::vector<FilePartition> findFilePartitions()
+{
+    // The others hold no files, or the same as one of these.
+    std::vector<FilePartition> partitions;
+    for (const u32 id : { 28, 29, 30, 31, 36, 39 }) {
+        FilePartition partition = openFilePartition(id);
+        if (partition.files || partition.result != NoSuchPartition) // Else this console does not have it.
+            partitions.push_back(std::move(partition));
+    }
+    return partitions;
+}
+
+NodePtr nandFiles(Job& job, int only)
+{
+    job.say("Opening the NAND");
+    if (only >= 0) {
+        const FilePartition partition = openFilePartition(only);
+        if (!partition.files)
+            throw Error(partition.problem, partition.result);
+        return partition.files;
+    }
+    Nodes folders;
+    for (const auto& partition : findFilePartitions())
+        if (partition.files)
+            folders.push_back(partition.files);
+        else
+            job.problem(partition.problem);
+    if (folders.empty())
+        throw Error("No partition gives out its files");
+    return Node::folder("NAND, decrypted", std::move(folders));
 }
 
 } // namespace yadt::console

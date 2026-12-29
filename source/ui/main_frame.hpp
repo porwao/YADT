@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <borealis.hpp>
+#include "even.hpp"
 
 namespace yadt::ui {
 
-class MainFrame : public brls::TabFrame {
+class MainFrame : public Even<brls::TabFrame> {
 public:
     MainFrame();
 };
