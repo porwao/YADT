@@ -9,6 +9,7 @@
 #include "../source/core/nsd_file.hpp"
 #include "../source/core/output.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
