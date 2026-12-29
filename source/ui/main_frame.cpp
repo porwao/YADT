@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "main_frame.hpp"
+
+#include "../console/extras.hpp"
+#include "../console/firmware.hpp"
+#include "../console/nand.hpp"
+#include "../console/session.hpp"
+#include "../core/disk.hpp"
+#include "app.hpp"
+#include "games_tab.hpp"
+
+namespace yadt::ui {
+
+namespace {
+
+const char* const NandWarning = "This has your console's own keys and calibration data, and personal data. Keep it for yourself and never upload it anywhere.\n\n"
+                                "YADT only reads the NAND. It cannot write to it, so it cannot restore a dump either.";
+
+brls::ListItem* action(const std::string& name, const std::string& description, std::function<void()> run)
+{
+    auto* item = new brls::ListItem(name, description);
+    item->registerAction("OK", brls::Key::A, [run] {
+        run();
+        return true;
+    });
+    return item;
+}
+
+brls::Label* text(const std::string& content) { return new brls::Label(brls::LabelStyle::DESCRIPTION, content, true); }
+
+brls::View* aboutTab()
+{
+    auto* list = new brls::List();
+    auto* name = new brls::Label(brls::LabelStyle::REGULAR, "YADT - Yet Another Dumper Tool", true);
+    name->setHorizontalAlign(NVG_ALIGN_CENTER);
+    list->addView(name);
+    list->addView(text("Dumps your games, updates, DLC, firmware, NAND and more from a Switch 2 with kaiHEN or OkaiHEN. YADT only reads. The one exception is an update "
+                       "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it."));
+    list->addView(new brls::Header("Thanks to"));
+    list->addView(text("borealis and the Locale Switcher (interface), cheeky-nands by ave (NAND), ShareBridge by Cristonimus (updates), OunceMTP (USB), "
+                       "nup by a55uka (NUP format) and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
+    return list;
+}
+
+void addFirmware(brls::List* list)
+{
+    list->addView(new brls::Header("Firmware"));
+    const std::string version = console::firmwareVersion();
+    list->addView(text("Installed firmware: " + (version.empty() ? "unknown" : version)));
+    list->addView(action("Save the firmware", "All files of the installed firmware as encrypted NCAs, each checked against its ID.", [] {
+        saveToCard("Save the firmware", "Firmware", [](Job& job) {
+            job.say("Listing the firmware");
+            return console::firmwareFolder();
+        });
+    }));
+    list->addView(action("Save the system data, decrypted", "Fonts, pictures, sounds and other data of the firmware as files.", [] {
+        saveToCard("Save the system data", "Firmware", [](Job&) { return console::systemDataFolder(); });
+    }));
+    list->addView(action("Save the system programs, decrypted", "The program files (exefs) of the firmware.", [] {
+        saveToCard("Save the system programs", "Firmware", [](Job&) { return console::systemProgramsFolder(); });
+    }));
+    list->addView(action("Send the firmware over USB, WiFi or LAN", "All of the above, without the SD card.", [] {
+        ShareRequest request;
+        request.title = "Share the firmware";
+        request.usb = true;
+        request.make = [](Job&) {
+            return Node::folder("YADT", Nodes { console::firmwareFolder(), console::systemDataFolder() });
+        };
+        share(std::move(request));
+    }));
+}
+
+void saveNand(bool everything)
+{
+    askFirst(NandWarning, [everything] {
+        saveToCard("NAND", "", [everything](Job& job) {
+            job.say("Looking for partitions");
+            Nodes images;
+            for (const auto& partition : console::findPartitions(job))
+                if (partition.image && (everything || console::isWholeStorage(partition.id)))
+                    images.push_back(partition.image);
+            if (images.empty())
+                throw Error("No partition can be read");
+            return Node::folder("NAND", std::move(images));
+        });
+    });
+}
+
+void shareNand(bool usb)
+{
+    askFirst(NandWarning, [usb] {
+        ShareRequest request;
+        request.title = "Share the NAND";
+        request.usb = usb;
+        request.network = !usb;
+        Job job;
+        if (!usb)
+            request.partitions = console::findPartitions(job);
+        request.make = [](Job& job) {
+            Nodes images;
+            for (const auto& partition : console::findPartitions(job))
+                if (partition.image)
+                    images.push_back(partition.image);
+            return Node::folder("YADT", Nodes { Node::folder("NAND", std::move(images)) });
+        };
+        share(std::move(request));
+    });
+}
+
+void addNand(brls::List* list)
+{
+    list->addView(new brls::Header("NAND"));
+    list->addView(text("Raw copies of the console's internal storage. A full copy is as large as the storage itself, 256 GB, so it fits only on a PC or a large card."));
+    list->addView(action("Send over WiFi or LAN", "With checksums, and resuming after a break. Best with yadt.py.", [] { shareNand(false); }));
+    list->addView(action("Send over USB", "The partitions show up as files on the PC.", [] { shareNand(true); }));
+    list->addView(action("Save the full copy to the SD card", "The two boot partitions and the user data, which hold everything else.", [] { saveNand(false); }));
+    list->addView(action("Save every readable partition", "Also those that are inside the others.", [] { saveNand(true); }));
+    list->addView(action("Save the calibration files", "PRODINFOF as files.", [] {
+        askFirst(NandWarning, [] { saveToCard("Calibration files", "NAND", [](Job&) { return console::calibrationFiles(); }); });
+    }));
+    list->addView(action("List the partitions", "What this console lets YADT read.", [] {
+        runJob("Partitions", [](Job& job) {
+            std::string lines;
+            for (const auto& partition : console::findPartitions(job))
+                lines += std::to_string(partition.id) + "  " + partition.name + "  "
+                    + (partition.image ? sizeText(partition.size) : "locked, " + resultText(partition.result)) + "\n";
+            return lines;
+        });
+    }));
+}
+
+brls::View* systemTab()
+{
+    auto* list = new brls::List();
+    addFirmware(list);
+    addNand(list);
+    return list;
+}
+
+brls::View* updatesTab()
+{
+    auto* list = new brls::List();
+    list->addView(text(std::string("Saved updates can be installed again, for example after the console was reset. Put them into ") + console::Root
+        + "/Updates, or send them from the PC while YADT shares.\n\nTo save an update, open the game and choose \"Encrypted, saves\"."));
+    bool any = false;
+    for (const char* folder : { "Updates", "updates-to-install" }) {
+        const auto node = diskNode(folder, std::string(console::Root) + "/" + folder);
+        if (!node || !node->isFolder())
+            continue;
+        for (const auto& file : node->children()) {
+            if (file->isFolder() || file->name().size() < 5 || file->name().compare(file->name().size() - 4, 4, ".nsp"))
+                continue;
+            any = true;
+            const std::string path = std::string(console::Root) + "/" + folder + "/" + file->name();
+            auto* item = new brls::ListItem(file->name(), "", sizeText(file->size()));
+            item->registerAction("Install", brls::Key::A, [path] {
+                offerInstall(path);
+                return true;
+            });
+            list->addView(item);
+        }
+    }
+    if (!any)
+        list->addView(text("No saved updates."));
+    return list;
+}
+
+brls::View* extrasTab()
+{
+    auto* list = new brls::List();
+    for (const auto& extra : console::listExtras())
+        list->addView(action(extra.name, extra.description, [extra] {
+            const auto go = [extra] { saveToCard(extra.name, "Extras", extra.open); };
+            extra.warning.empty() ? go() : askFirst(extra.warning, go);
+        }));
+    return list;
+}
+
+void shareEverything(const std::vector<console::Title>& titles, bool usb)
+{
+    ShareRequest request;
+    request.title = "Share everything";
+    request.usb = usb;
+    request.network = !usb;
+    request.make = [titles](Job&) {
+        Nodes top = { allGames(titles) };
+        try {
+            top.push_back(console::firmwareFolder());
+        } catch (const Error&) { // The list of files can be out of reach while the games are not.
+        }
+        Nodes extras;
+        for (const auto& extra : console::listExtras())
+            if (extra.warning.empty())
+                extras.push_back(Node::folder(extra.name, [extra] {
+                    Job job;
+                    const NodePtr node = extra.open(job);
+                    return node->isFolder() ? node->children() : Nodes { node };
+                }));
+        top.push_back(Node::folder("Extras", std::move(extras)));
+        if (const auto saved = diskNode("On the SD card", console::Root))
+            top.push_back(saved);
+        return Node::folder("YADT", std::move(top));
+    };
+    share(std::move(request));
+}
+
+brls::View* connectionsTab(const std::vector<console::Title>& titles)
+{
+    auto* list = new brls::List();
+    list->addView(text("The PC can look through everything on the console and copy what it wants. Nothing is read before it is copied. "
+                       "Save data and the NAND are left out here."));
+    list->addView(action("Share everything over USB", "Windows, macOS and Linux show the console like a phone.", [titles] { shareEverything(titles, true); }));
+    list->addView(action("Share everything over WiFi or LAN", "For a browser, an FTP program or yadt.py.", [titles] { shareEverything(titles, false); }));
+    return list;
+}
+
+brls::View* settingsTab()
+{
+    auto* list = new brls::List();
+    const auto add = [list](const std::string& name, bool Settings::* value, const std::string& description) {
+        auto* item = new brls::ToggleListItem(name, settings().*value, description, "On", "Off");
+        item->getClickEvent()->subscribe([item, value](brls::View*) {
+            settings().*value = item->getToggleState();
+            settings().save();
+        });
+        list->addView(item);
+    };
+    add("Games as icons", &Settings::grid, "Instead of a list. Press Y to see the change.");
+    add("Check after writing", &Settings::verify, "Reads every file back from the SD card and compares it. Takes about twice as long.");
+    add("Write checksums", &Settings::checksums, "Adds the SHA-256 of every file to a dump.");
+    add("Code for the network", &Settings::code, "Only who has the code on the console's screen can connect. The NAND scripts of cheeky-nands know no code, so they need this off. Do that in your own network only.");
+    add("Take updates from the PC", &Settings::receive, "While YADT shares, the PC can send update files. Each one is installed only after you confirm it here.");
+    return list;
+}
+
+} // namespace
+
+MainFrame::MainFrame()
+{
+    setIcon("romfs:/gui_icon.png");
+    setTitle("YADT");
+    setFooterText("v" APP_VERSION);
+    std::vector<console::Title> titles;
+    try {
+        titles = console::listTitles(Job());
+    } catch (const Error& error) {
+        brls::Logger::error("{}", error.what());
+    }
+    // More than seven do not fit below each other.
+    addTab("About", aboutTab());
+    addTab("Games", gamesTab(titles));
+    addTab("Firmware, NAND", systemTab());
+    addTab("Updates", updatesTab());
+    addTab("Extras", extrasTab());
+    addTab("Connections", connectionsTab(titles));
+    addTab("Settings", settingsTab());
+    registerAction("", brls::Key::B, [] { return true; });
+    registerAction("Reload", brls::Key::Y, [] {
+        brls::Application::pushView(new MainFrame());
+        return true;
+    });
+}
+
+} // namespace yadt::ui

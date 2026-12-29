@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "../console/session.hpp"
+#include "main_frame.hpp"
+#include "screen.hpp"
+
+int main()
+{
+    if (!brls::Application::init(APP_TITLE))
+        return EXIT_FAILURE;
+    screen::fill();
+    brls::i18n::loadTranslations();
+    yadt::console::startServices();
+    brls::Application::pushView(new yadt::ui::MainFrame());
+    while (brls::Application::mainLoop())
+        ;
+    yadt::console::stopServices();
+    return EXIT_SUCCESS;
+}

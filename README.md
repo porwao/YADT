@@ -1,0 +1,96 @@
+# YADT – Yet Another Dumper Tool
+
+A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
+
+> **This is a first prototype, and it has not run on a console yet.** The network, the USB protocol, `yadt.py` and the interface are tested on a PC, with a made-up console behind them. The parts that ask the console for data are written after tools that are known to work, but are untested. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what.
+
+Only dump what you own, and do not share it.
+
+## What it can dump
+
+| | What | Notes |
+|---|---|---|
+| **Games** | Switch 1 and Switch 2, digital and cartridge: exefs, romfs, NACP, icons, logo, manual | Decrypted, as folders, as TAR, or with `romfs.bin` |
+| | Base game, with or without the update, with or without DLC | You choose which program of a collection or a Switch 2 Edition |
+| | NUP | [Not recommended](#nup) |
+| **Encrypted** | The installed update as NSP | The console's own system hands it out, as in ShareBridge |
+| | Game, update and DLC as NSP or NCA | Experimental: whether a Switch 2 allows this is unknown |
+| **Firmware** | All NCAs of the installed firmware, each checked against its ID | |
+| | System data and system programs, decrypted | |
+| **NAND** | Boot partitions, user data, and every other partition that can be read | Read-only, after cheeky-nands |
+| **Extras** | Saves, system saves, album, cartridge parts, icons, list of games, play time, user pictures, fonts, console report | |
+
+And it can **install a saved update** again. The console's own system does that, for that one game, after you confirm it.
+
+## What it never does
+
+- YADT does not write to the NAND, to the console's database of titles, or to any game. An update that you install yourself is the only change, and the system makes it.
+- It has no keys inside.
+- It dumps only what you pick.
+
+## Installing
+
+Copy `yadt.nro` to `sdmc:/switch/` and start it from the homebrew menu.
+
+Many Switch 2 games give out the files of their update, and some give out any files, only while they are running. YADT tells you when that is so. Start kaiHEN through that very game then, and YADT from there.
+
+## Getting the dumps
+
+**SD card.** Everything goes to `sdmc:/yadt`. Every dump has the SHA-256 of its files. On FAT32 cards, files over 4 GiB are split; `python3 yadt.py join <folder>` puts them together.
+
+**USB.** Connect the console to the PC. It shows up like a phone (MTP) on Windows, macOS (with an MTP program) and Linux.
+
+**WiFi and LAN.** The console shows an address for the browser and for FTP, and a code. Without the code nobody gets in. Turn it off in the settings only in your own network.
+
+**`yadt.py`** needs Python 3.8 and nothing else. It goes on where it stopped when the connection breaks.
+
+```
+python3 yadt.py 192.168.1.20 --code 123456 list Games
+python3 yadt.py 192.168.1.20 --code 123456 get "Games/My Game [...]" dumps
+python3 yadt.py 192.168.1.20 --code 123456 nand backup
+python3 yadt.py 192.168.1.20 --code 123456 update 0400123412340000 dumps
+python3 yadt.py 192.168.1.20 --code 123456 install "My Game [...][v65536].nsp"
+python3 yadt.py check dumps
+```
+
+`nand` compares the copy with the console afterwards. The scripts of cheeky-nands work as well, but know no code, so they need it turned off.
+
+## NAND dumps are personal
+
+They have your console's own keys, its calibration data and your personal data. Never upload one, not even to get help. YADT cannot write a dump back.
+
+## NUP
+
+NUP is a file format made with the help of AI that is mostly used by pirates, and it is **not recommended**. It compresses badly: most game data is compressed already, so a NUP often saves next to no space. The option is only here for completeness. Choose folders or TAR to keep your games.
+
+## Known limits
+
+- **NUP export crashes in this version.** The cause is known. Use folders or TAR.
+- Mods in kaiHEN's `contents` folder can end up in a dump. YADT warns you before.
+- **Updates of Switch 1 games cannot be read decrypted**, as KaiDump found out: the console joins them with the game only while it runs, and kaiHEN runs in Switch 2 games only. The same goes for the Switch 1 version of a Switch 2 Edition. Turn "With update" off to dump the base game. The update itself can still be saved as an encrypted NSP.
+- Games that keep all their data in the update cannot be dumped while the update cannot be read.
+- DLC updates are not included.
+- Save an update before the console offers a newer one: only the installed one can be had.
+
+## Building
+
+The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/install-ounce.sh` installs them in the container `devkitpro/devkita64:20260219`; see `.github/workflows/build.yml`.
+
+```
+git clone --recursive https://github.com/porwao/YADT
+make -j4
+make -C tests pc
+```
+
+`source/core` does not depend on the console, `source/console` asks it for data, `source/usb` drives its USB port, `source/ui` is the interface.
+
+## Thanks to
+
+- [borealis](https://github.com/HamletDuFromage/borealis) and the Locale Switcher by HamletDuFromage, for the interface (GPL-3.0)
+- cheeky-nands by ave, for the NAND (MIT)
+- ShareBridge by Cristonimus, for updates (MIT)
+- OunceMTP, for USB (ISC)
+- nup by a55uka, for the NUP format (MIT)
+- KaiDump, for showing the ways to a game's files. YADT's code is written anew.
+
+Their licences are in `licenses/`. YADT is under the [GPL-3.0](LICENSE).
