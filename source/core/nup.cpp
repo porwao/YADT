@@ -47,11 +47,14 @@ public:
         for (const auto& package : packages_) {
             Roots root;
             root.root = addFolder("");
-            if (package.exefs)
-                folders[root.root].children.push_back(root.exefs = addTree(package.exefs, "exefs"));
+            // First the tree, then the reference to its parent: adding folders moves them in memory.
+            if (package.exefs) {
+                root.exefs = addTree(package.exefs, "exefs");
+                folders[root.root].children.push_back(root.exefs);
+            }
             if (package.romfs) {
-                const u32 romfs = addTree(package.romfs, "romfs");
-                folders[root.root].children.push_back(root.romfs = romfs);
+                root.romfs = addTree(package.romfs, "romfs");
+                folders[root.root].children.push_back(root.romfs);
             }
             roots_.push_back(root);
         }

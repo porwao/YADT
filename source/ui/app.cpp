@@ -7,6 +7,7 @@
 #include "../core/log.hpp"
 #include "../core/output.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <thread>
 
@@ -49,9 +50,17 @@ Settings& settings()
     return settings;
 }
 
+/// Long texts are smaller, or the buttons would be below the screen.
+static brls::Dialog* dialogWith(const std::string& text)
+{
+    if (text.size() < 220 && std::count(text.begin(), text.end(), '\n') < 6)
+        return new brls::Dialog(text);
+    return new brls::Dialog(new brls::Label(brls::LabelStyle::DESCRIPTION, text, true));
+}
+
 void showDialog(const std::string& text)
 {
-    auto* dialog = new brls::Dialog(text);
+    auto* dialog = dialogWith(text);
     dialog->addButton("OK", [dialog](brls::View*) { dialog->close(); });
     dialog->setCancelable(true);
     dialog->open();
@@ -59,7 +68,7 @@ void showDialog(const std::string& text)
 
 void askFirst(const std::string& text, std::function<void()> confirmed)
 {
-    auto* dialog = new brls::Dialog(text);
+    auto* dialog = dialogWith(text);
     dialog->addButton("Cancel", [dialog](brls::View*) { dialog->close(); });
     dialog->addButton("Continue", [dialog, confirmed](brls::View*) { dialog->close(confirmed); });
     dialog->setCancelable(true);

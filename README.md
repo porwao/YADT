@@ -65,7 +65,7 @@ NUP is a file format made with the help of AI that is mostly used by pirates, an
 
 ## Known limits
 
-- **NUP export crashes in this version.** The cause is known. Use folders or TAR.
+- NUP files have not been compared with another NUP reader yet.
 - Mods in kaiHEN's `contents` folder can end up in a dump. YADT warns you before.
 - **Updates of Switch 1 games cannot be read decrypted**, as KaiDump found out: the console joins them with the game only while it runs, and kaiHEN runs in Switch 2 games only. The same goes for the Switch 1 version of a Switch 2 Edition. Turn "With update" off to dump the base game. The update itself can still be saved as an encrypted NSP.
 - Games that keep all their data in the update cannot be dumped while the update cannot be read.

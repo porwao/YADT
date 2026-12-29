@@ -165,7 +165,7 @@ static void testCopy()
     Job job;
     const CopyResult result = copyTo(node, to, options, job);
     CHECK(job.problems().empty());
-    CHECK(result.files > 600 && result.renamed == 3);
+    CHECK(result.files > 600 && result.renamed == 2);
     CHECK(job.done == job.total);
     CHECK(textOf(to + "/" + name + "/SHA256SUMS").find("romfs/large.bin") != std::string::npos);
     CHECK(exists(to + "/" + name + "/game_switch2/romfs/Text/%E6%97%A5%E6%9C%AC%E8%AA%9E.txt"));

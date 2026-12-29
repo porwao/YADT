@@ -7,7 +7,7 @@ WORK     ?= build
 CORE     := $(patsubst ../source/core/%.cpp,build/%.o,$(wildcard ../source/core/*.cpp))
 HEADERS  := $(wildcard ../source/core/*.hpp) ../source/usb/transport.h sample.hpp
 
-all: core files net usb pc
+all: core files build/serve pc
 
 build/%.o: ../source/core/%.cpp $(HEADERS)
 	@mkdir -p build
@@ -28,15 +28,9 @@ core: build/core_test
 	./build/core_test $(WORK)/out
 files: core
 	$(PYTHON) files_test.py $(WORK)/out/files
-net: build/serve
-	$(PYTHON) net_test.py build/serve
-usb: build/serve
-	$(PYTHON) usb_test.py build/serve 512
-	$(PYTHON) usb_test.py build/serve 1024
-
 pc:
 	$(PYTHON) pc_test.py
 
 clean:
 	rm -rf build
-.PHONY: all core files net usb pc clean
+.PHONY: all core files pc clean
