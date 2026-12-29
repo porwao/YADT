@@ -50,7 +50,7 @@ void addFirmware(brls::List* list)
     list->addView(action("Save the firmware", "All files of the installed firmware as encrypted NCAs, each checked against its ID.", [] {
         saveToCard("Save the firmware", "Firmware", [](Job& job) {
             job.say("Listing the firmware");
-            return console::firmwareFolder();
+            return console::firmwareFolder(job);
         });
     }));
     list->addView(action("Save the system data, decrypted", "Fonts, pictures, sounds and other data of the firmware as files.", [] {
@@ -63,8 +63,8 @@ void addFirmware(brls::List* list)
         ShareRequest request;
         request.title = "Share the firmware";
         request.usb = true;
-        request.make = [](Job&) {
-            return Node::folder("YADT", Nodes { console::firmwareFolder(), console::systemDataFolder() });
+        request.make = [](Job& job) {
+            return Node::folder("YADT", Nodes { console::firmwareFolder(job), console::systemDataFolder() });
         };
         share(std::move(request));
     }));
@@ -182,10 +182,10 @@ void shareEverything(const std::vector<console::Title>& titles, bool usb)
     request.title = "Share everything";
     request.usb = usb;
     request.network = !usb;
-    request.make = [titles](Job&) {
+    request.make = [titles](Job& job) {
         Nodes top = { allGames(titles) };
         try {
-            top.push_back(console::firmwareFolder());
+            top.push_back(console::firmwareFolder(job));
         } catch (const Error&) { // The list of files can be out of reach while the games are not.
         }
         Nodes extras;
@@ -208,7 +208,7 @@ brls::View* connectionsTab(const std::vector<console::Title>& titles)
 {
     auto* list = new brls::List();
     list->addView(text("The PC can look through everything on the console and copy what it wants. Nothing is read before it is copied. "
-                       "Save data and the NAND are left out here."));
+                       "Save data, the cartridge and the NAND are left out here."));
     list->addView(action("Share everything over USB", "Windows, macOS and Linux show the console like a phone.", [titles] { shareEverything(titles, true); }));
     list->addView(action("Share everything over WiFi or LAN", "For a browser, an FTP program or yadt.py.", [titles] { shareEverything(titles, false); }));
     return list;

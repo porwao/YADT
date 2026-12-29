@@ -3,9 +3,6 @@
 
 #include "contents.hpp"
 
-#include <algorithm>
-#include <set>
-
 namespace yadt::console {
 
 std::string firmwareVersion()
@@ -18,16 +15,10 @@ std::string firmwareVersion()
     return R_SUCCEEDED(result) ? version.display_version : "";
 }
 
-NodePtr firmwareFolder()
+NodePtr firmwareFolder(const Job& job)
 {
-    Nodes files;
-    std::set<std::string> known; // Titles can share a content.
-    for (const auto& key : titlesIn(NcmStorageId_BuiltInSystem))
-        for (const auto& file : encryptedFiles(NcmStorageId_BuiltInSystem, key, &known))
-            files.push_back(file);
-    std::sort(files.begin(), files.end(), [](const NodePtr& a, const NodePtr& b) { return a->name() < b->name(); });
     const std::string version = firmwareVersion();
-    return Node::folder("Firmware" + (version.empty() ? "" : " " + version), files);
+    return Node::folder("Firmware" + (version.empty() ? "" : " " + version), encryptedFiles(NcmStorageId_BuiltInSystem, job));
 }
 
 } // namespace yadt::console

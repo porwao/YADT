@@ -163,6 +163,11 @@ void OutputFile::write(u64 offset, const void* data, std::size_t size)
 
 void OutputFile::finish(u64 size)
 {
+    struct stat whole;
+    if (count_ == 1 && file_ >= 0 && !fstat(file_, &whole) && static_cast<u64>(whole.st_size) == size && (!pieceSize_ || size <= pieceSize_)) {
+        closePiece(); // By far the most files. Looking them up again by name would take as long as creating them.
+        return;
+    }
     closePiece();
     const u64 needed = pieceSize_ ? std::max<u64>(1, alignUp(size, pieceSize_) / pieceSize_) : 1;
     for (u64 i = needed; i < count_; i++)
@@ -393,6 +398,8 @@ private:
                     unlink(piece.c_str());
             job_.done = before + node->size();
         }
+        if (options_.verify)
+            job_.checked = job_.done.load();
         job_.filesDone++;
     }
 
@@ -406,8 +413,10 @@ private:
             if (file < 0)
                 fail("Cannot read back", path);
             ssize_t count;
-            while ((count = read(file, buffer.get(), ChunkSize)) > 0 && !job_.cancel)
+            while ((count = read(file, buffer.get(), ChunkSize)) > 0 && !job_.cancel) {
                 sha.update(buffer.get(), count);
+                job_.checked += count;
+            }
             close(file);
             job_.check();
             if (count < 0)
@@ -464,6 +473,7 @@ CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOpti
     const TreeSize size = measure(node, &job.cancel, &unreadable);
     job.total = size.bytes;
     job.filesTotal = size.files;
+    job.toCheck = options.verify ? size.bytes : 0;
     if (options.freeSpace) {
         // Each file takes whole clusters of the card.
         const u64 needed = size.bytes + (size.files + size.folders) * 0x8000, free = options.freeSpace(folder);

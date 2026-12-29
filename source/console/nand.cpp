@@ -21,12 +21,8 @@ static const struct {
 };
 constexpr Result NoSuchPartition = 0x2ee202;
 
-static FsStorage open(u32 id)
-{
-    FsStorage storage;
-    check(fsOpenBisStorage(&storage, static_cast<FsBisPartitionId>(id)), "Cannot open the partition");
-    return storage;
-}
+/// OpenBisStorage
+static OpenedData open(u32 id) { return openWith<OpenedData>(12, id, "Cannot open the partition"); }
 
 std::vector<Partition> findPartitions(const Job& job)
 {
@@ -38,17 +34,20 @@ std::vector<Partition> findPartitions(const Job& job)
         for (const auto& known : names)
             if (known.id == id)
                 partition.name = known.name;
-        FsStorage storage;
-        partition.result = fsOpenBisStorage(&storage, static_cast<FsBisPartitionId>(id));
-        if (R_SUCCEEDED(partition.result)) {
+        bool opened = false;
+        try {
+            OpenedData data = open(id);
+            opened = true;
             s64 size = 0;
-            partition.result = fsStorageGetSize(&storage, &size);
+            partition.result = fsStorageGetSize(data.get(), &size);
             u8 first[0x200];
             if (R_SUCCEEDED(partition.result) && size >= static_cast<s64>(sizeof(first)))
-                partition.result = fsStorageRead(&storage, 0, first, sizeof(first));
-            fsStorageClose(&storage);
+                partition.result = fsStorageRead(data.get(), 0, first, sizeof(first));
             partition.size = size;
-        } else if (partition.name.empty() || partition.result == NoSuchPartition)
+        } catch (const Error& error) {
+            partition.result = error.code;
+        }
+        if (!opened && (partition.name.empty() || partition.result == NoSuchPartition))
             continue; // This console does not have it.
         if (partition.name.empty())
             partition.name = "Partition" + std::to_string(id);
@@ -66,9 +65,9 @@ bool isUnique(u32 id) { return id == 27 || id == 28 || isWholeStorage(id); }
 NodePtr calibrationFiles()
 {
     return fileSystemNode("CalibrationFile", [] {
-        FsFileSystem fs;
-        check(fsOpenBisFileSystem(&fs, FsBisPartitionId_CalibrationFile, ""), "Cannot open the calibration files");
-        return fs;
+        const char path[FS_MAX_PATH] = {};
+        const u32 id = FsBisPartitionId_CalibrationFile;
+        return openWith<OpenedFiles>(11, id, "Cannot open the calibration files", path); // OpenBisFileSystem
     });
 }
 

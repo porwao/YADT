@@ -2,6 +2,7 @@
 #include "../console/session.hpp"
 #include "main_frame.hpp"
 #include "screen.hpp"
+#include "touch.hpp"
 
 int main()
 {
@@ -12,7 +13,7 @@ int main()
     yadt::console::startServices();
     brls::Application::pushView(new yadt::ui::MainFrame());
     while (brls::Application::mainLoop())
-        ;
+        yadt::ui::handleTouch();
     yadt::console::stopServices();
     return EXIT_SUCCESS;
 }

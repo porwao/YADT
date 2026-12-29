@@ -12,6 +12,7 @@ class Job {
 public:
     std::atomic<bool> cancel { false };
     std::atomic<u64> done { 0 }, total { 0 };
+    std::atomic<u64> checked { 0 }, toCheck { 0 }; ///< Bytes that are read back afterwards.
     std::atomic<u64> filesDone { 0 }, filesTotal { 0 };
 
     void check() const

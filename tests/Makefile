@@ -7,7 +7,7 @@ WORK     ?= build
 CORE     := $(patsubst ../source/core/%.cpp,build/%.o,$(wildcard ../source/core/*.cpp))
 HEADERS  := $(wildcard ../source/core/*.hpp) ../source/usb/transport.h sample.hpp
 
-all: core files build/serve pc
+all: core files build/serve pc progress
 
 build/%.o: ../source/core/%.cpp $(HEADERS)
 	@mkdir -p build
@@ -30,7 +30,11 @@ files: core
 	$(PYTHON) files_test.py $(WORK)/out/files
 pc:
 	$(PYTHON) pc_test.py
+build/progress_test: build/progress_test.o build/progress.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+progress: build/progress_test
+	./build/progress_test
 
 clean:
 	rm -rf build
-.PHONY: all core files pc clean
+.PHONY: all core files pc progress clean

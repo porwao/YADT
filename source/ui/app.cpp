@@ -6,8 +6,10 @@
 #include "../core/disk.hpp"
 #include "../core/log.hpp"
 #include "../core/output.hpp"
+#include "../core/progress.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <thread>
 
@@ -132,13 +134,14 @@ public:
 
 protected:
     virtual void update() = 0;
-    void show(const std::string& headline, u64 done, u64 total, const std::string& details)
+    /// `part`: 0 to 1; below 0 for no bar.
+    void show(const std::string& headline, double part, const std::string& details)
     {
         if (headline_->getText() != headline)
             headline_->setText(headline);
         if (details_->getText() != details)
             details_->setText(details.empty() ? " " : details);
-        bar_->part = total ? static_cast<double>(done) / total : -1;
+        bar_->part = part;
     }
 
 private:
@@ -148,26 +151,11 @@ private:
     Ticker* ticker_;
 };
 
-/// Bytes per second over the last few seconds.
-class Speed {
-public:
-    u64 of(u64 bytes)
-    {
-        const auto now = std::chrono::steady_clock::now();
-        const double seconds = std::chrono::duration<double>(now - since_).count();
-        if (seconds >= 1) {
-            const double current = bytes >= before_ ? (bytes - before_) / seconds : 0;
-            speed_ = speed_ ? speed_ * 0.7 + current * 0.3 : current;
-            before_ = bytes;
-            since_ = now;
-        }
-        return speed_;
-    }
-private:
-    std::chrono::steady_clock::time_point since_ = std::chrono::steady_clock::now();
-    u64 before_ = 0;
-    double speed_ = 0;
-};
+/// Seconds since the start of the app.
+double clockTime()
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 std::string timeText(u64 seconds)
 {
@@ -226,29 +214,30 @@ private:
                 details += problems[i] + "\n";
             if (problems.size() > 12)
                 details += "and " + std::to_string(problems.size() - 12) + " more, all in " + console::Root + "/yadt.log";
-            show(result_, 0, 0, details);
+            show(result_, -1, details);
             rebuildHints();
             return;
         }
-        const u64 done = job_.done, total = job_.total, speed = speed_.of(done);
+        const u64 done = job_.done, total = job_.total, files = job_.filesDone, filesTotal = job_.filesTotal;
         std::string details = job_.current();
         if (total) {
-            details += "\n" + std::to_string(done / std::max<u64>(total / 100, 1)) + " %, " + sizeText(done) + " of " + sizeText(total);
-            if (speed) {
-                details += ", " + sizeText(speed) + "/s";
-                if (total > done)
-                    details += ", " + timeText((total - done) / speed) + " left";
+            progress_.update(clockTime(), { done + job_.checked, files }, { total + job_.toCheck, filesTotal });
+            details += "\n" + std::to_string(static_cast<int>(progress_.part() * 100)) + " %, " + sizeText(done) + " of " + sizeText(total);
+            if (filesTotal > 1)
+                details += ", file " + std::to_string(std::min(files + 1, filesTotal)) + " of " + std::to_string(filesTotal);
+            if (progress_.secondsLeft() >= 0) {
+                details += "\n" + (progress_.smallFiles() ? std::to_string(static_cast<u64>(progress_.filesPerSecond() + 0.5)) + " small files per second"
+                                                          : sizeText(progress_.bytesPerSecond()) + "/s");
+                details += ", about " + timeText(progress_.secondsLeft()) + " left";
             }
         }
-        if (job_.filesTotal > 1)
-            details += "\nFile " + std::to_string(std::min<u64>(job_.filesDone + 1, job_.filesTotal)) + " of " + std::to_string(job_.filesTotal);
         if (const auto problems = job_.problems().size())
             details += "\n" + std::to_string(problems) + (problems == 1 ? " problem so far" : " problems so far");
-        show(stopping_ ? "Stopping" : "Working. Do not take out the SD card or a cartridge.", done, total, details);
+        show(stopping_ ? "Stopping" : "Working. Do not take out the SD card or a cartridge.", total ? progress_.part() : -1, details);
     }
 
     Job job_;
-    Speed speed_;
+    Progress progress_;
     std::thread thread_;
     std::string result_;
     std::atomic<bool> finished_ { false };
@@ -313,15 +302,15 @@ private:
     void update() override
     {
         if (!ready_) {
-            show("Preparing", 0, 0, job_.current());
+            show("Preparing", -1, job_.current());
             return;
         }
         if (job_.cancel) {
-            show("Stopped", 0, 0, "Press B to go back.");
+            show("Stopped", -1, "Press B to go back.");
             return;
         }
         if (!error_.empty()) {
-            show("This did not work", 0, 0, error_);
+            show("This did not work", -1, error_);
             return;
         }
         std::string text;
@@ -348,10 +337,11 @@ private:
         }
         for (const auto& problem : sharing_.problems())
             text += problem + "\n";
-        const u64 bytes = sharing_.bytes(), speed = speed_.of(bytes);
+        const u64 bytes = sharing_.bytes();
+        progress_.update(clockTime(), { bytes, 0 }, {});
         if (bytes)
-            text += sizeText(bytes) + " sent or received, " + std::to_string(sharing_.files()) + " files done, " + sizeText(speed) + "/s\n" + sharing_.current();
-        show("Sharing until you press B", 0, 0, text);
+            text += sizeText(bytes) + " sent or received, " + std::to_string(sharing_.files()) + " files done, " + sizeText(progress_.bytesPerSecond()) + "/s\n" + sharing_.current();
+        show("Sharing until you press B", -1, text);
 
         const std::string received = sharing_.received();
         if (!received.empty())
@@ -360,7 +350,7 @@ private:
 
     Job job_;
     Sharing sharing_;
-    Speed speed_;
+    Progress progress_;
     std::thread thread_;
     std::mutex mutex_;
     std::unique_ptr<console::UpdateShare> update_;

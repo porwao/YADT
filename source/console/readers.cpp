@@ -13,7 +13,7 @@ void check(Result result, const std::string& what)
     if (R_SUCCEEDED(result))
         return;
     const std::string hint = resultHint(result);
-    throw Error(what + ": " + resultText(result) + (hint.empty() ? "" : ", " + hint), result);
+    throw Error(what + ": " + resultText(result) + (hint.empty() ? "" : ", " + hint), result & 0x3fffff); // Above that, newer firmware puts the number of its error report.
 }
 
 /// Now and then a read fails once, above all from cartridges.
@@ -32,20 +32,20 @@ static Result again(F run)
 
 void StorageReader::read(u64 offset, void* data, std::size_t size)
 {
-    check(again([&] { return fsStorageRead(&storage_, offset, data, size); }), "Cannot read");
+    check(again([&] { return fsStorageRead(data_.get(), offset, data, size); }), "Cannot read");
+}
+
+NodePtr dataNode(const std::string& name, const std::function<OpenedData()>& open)
+{
+    OpenedData data = open();
+    s64 size = 0;
+    check(fsStorageGetSize(data.get(), &size), "Cannot read the size");
+    return Node::file(name, size, [open] { return std::make_unique<StorageReader>(open()); });
 }
 
 namespace {
 
-/// Closes the file system when nobody needs it any more.
-struct FileSystem {
-    explicit FileSystem(FsFileSystem fs) : fs(fs) {}
-    ~FileSystem() { fsFsClose(&fs); }
-    FileSystem(const FileSystem&) = delete;
-    FileSystem& operator=(const FileSystem&) = delete;
-    FsFileSystem fs;
-};
-using FileSystemPtr = std::shared_ptr<FileSystem>;
+using FileSystemPtr = std::shared_ptr<OpenedFiles>; ///< Closed when nobody needs it any more.
 
 /// The system takes a path in a buffer of this size only.
 struct Path {
@@ -63,7 +63,7 @@ public:
     FileReader(FileSystemPtr fs, const std::string& path) : fs_(std::move(fs))
     {
         const Path name(path);
-        check(again([&] { return fsFsOpenFile(&fs_->fs, name.text, FsOpenMode_Read, &file_); }), "Cannot open " + path);
+        check(again([&] { return fsFsOpenFile(fs_->get(), name.text, FsOpenMode_Read, &file_); }), "Cannot open " + path);
     }
     ~FileReader() override { fsFileClose(&file_); }
     void read(u64 offset, void* data, std::size_t size) override
@@ -87,7 +87,7 @@ Nodes list(const FileSystemPtr& fs, const std::string& path)
 {
     const Path name(path.empty() ? "/" : path);
     FsDir dir;
-    check(fsFsOpenDirectory(&fs->fs, name.text, FsDirOpenMode_ReadDirs | FsDirOpenMode_ReadFiles, &dir), "Cannot open " + path + "/");
+    check(fsFsOpenDirectory(fs->get(), name.text, FsDirOpenMode_ReadDirs | FsDirOpenMode_ReadFiles, &dir), "Cannot open " + path + "/");
     Nodes nodes;
     std::vector<FsDirectoryEntry> entries(32);
     Result result;
@@ -112,9 +112,9 @@ Nodes list(const FileSystemPtr& fs, const std::string& path)
 
 } // namespace
 
-NodePtr fileSystemNode(std::string name, OpenFileSystem open)
+NodePtr fileSystemNode(std::string name, std::function<OpenedFiles()> open, std::string folder)
 {
-    return Node::folder(std::move(name), [open] { return list(std::make_shared<FileSystem>(open()), ""); }, false);
+    return Node::folder(std::move(name), [open, folder] { return list(std::make_shared<OpenedFiles>(open()), folder); }, false);
 }
 
 } // namespace yadt::console

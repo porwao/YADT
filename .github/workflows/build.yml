@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Test
-        run: make -C tests pc
+        run: make -C tests pc progress
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

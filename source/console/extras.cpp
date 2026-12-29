@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <map>
+#include <sys/stat.h>
 
 namespace yadt::console {
 
@@ -56,21 +57,17 @@ std::map<std::string, std::string> users()
 
 std::vector<FsSaveDataInfo> listSaves(FsSaveDataSpaceId space)
 {
-    FsSaveDataInfoReader reader;
-    check(fsOpenSaveDataInfoReader(&reader, space), "Cannot list the save data");
+    const u8 in = space;
+    OpenedSaveList reader = openWith<OpenedSaveList>(61, in, "Cannot list the save data"); // OpenSaveDataInfoReaderBySaveDataSpaceId
     std::vector<FsSaveDataInfo> saves;
-    Result result;
     while (true) {
         FsSaveDataInfo infos[32];
         s64 count = 0;
-        result = fsSaveDataInfoReaderRead(&reader, infos, 32, &count);
-        if (R_FAILED(result) || count <= 0)
-            break;
+        check(fsSaveDataInfoReaderRead(reader.get(), infos, 32, &count), "Cannot read the list of save data");
+        if (count <= 0)
+            return saves;
         saves.insert(saves.end(), infos, infos + count);
     }
-    fsSaveDataInfoReaderClose(&reader);
-    check(result, "Cannot list the save data");
-    return saves;
 }
 
 NodePtr saveNode(const std::string& name, const FsSaveDataInfo& info)
@@ -84,11 +81,14 @@ NodePtr saveNode(const std::string& name, const FsSaveDataInfo& info)
     attribute.save_data_index = info.save_data_index;
     const auto space = static_cast<FsSaveDataSpaceId>(info.save_data_space_id);
     return fileSystemNode(name, [attribute, space] {
-        FsFileSystem fs;
-        // The only save data call that cannot write. The system's own saves have no such call.
-        check(attribute.save_data_type == FsSaveDataType_System ? fsOpenSaveDataFileSystemBySystemSaveDataId(&fs, space, &attribute)
-                                                                : fsOpenReadOnlySaveDataFileSystem(&fs, space, &attribute), "Cannot open the save data");
-        return fs;
+        const struct {
+            u8 space;
+            u8 padding[7];
+            FsSaveDataAttribute attribute;
+        } in = { static_cast<u8>(space), {}, attribute };
+        // OpenReadOnlySaveDataFileSystem. It does not know the system's own saves; the command for
+        // those (OpenSaveDataFileSystemBySystemSaveDataId) is used for reading only, too.
+        return openWith<OpenedFiles>(attribute.save_data_type == FsSaveDataType_System ? 52 : 53, in, "Cannot open the save data");
     });
 }
 
@@ -138,20 +138,29 @@ NodePtr systemSaves(Job&)
 NodePtr album(Job& job)
 {
     Nodes folders;
-    for (const auto place : { FsImageDirectoryId_Nand, FsImageDirectoryId_Sd }) {
-        const auto open = [place] {
-            FsFileSystem fs;
-            check(fsOpenImageDirectoryFileSystem(&fs, place), "Cannot open the album");
-            return fs;
-        };
+    const auto add = [&](const std::string& name, const std::string& folder, const std::function<OpenedFiles()>& open) {
         try {
-            FsFileSystem fs = open();
-            fsFsClose(&fs);
-            folders.push_back(fileSystemNode(place == FsImageDirectoryId_Nand ? "Console" : "SD card", open));
+            const NodePtr node = fileSystemNode(name, open, folder);
+            node->children(); // So that a problem shows now.
+            folders.push_back(node);
         } catch (const Error& error) {
-            job.problem(error.what());
+            job.problem(name + ": " + error.what());
         }
-    }
+    };
+    const auto asAlbum = [](u32 place) {
+        return [place] { return openWith<OpenedFiles>(100, place, "Cannot open the album"); }; // OpenImageDirectoryFileSystem
+    };
+    add("Console", "", asAlbum(FsImageDirectoryId_Nand));
+    // On the SD card, the album is a folder like any other.
+    struct stat info;
+    if (!stat("sdmc:/Nintendo/Album", &info))
+        add("SD card", "/Nintendo/Album", [] {
+            FsFileSystem fs;
+            check(fsOpenSdCardFileSystem(&fs), "Cannot open the SD card");
+            return OpenedFiles(fs);
+        });
+    else
+        add("SD card", "", asAlbum(FsImageDirectoryId_Sd));
     if (folders.empty())
         throw Error(job.problems().back());
     return Node::folder("Album", std::move(folders));
@@ -233,64 +242,88 @@ NodePtr fonts(Job&)
     return Node::folder("Fonts", std::move(files));
 }
 
-NodePtr cartridge(Job& job)
+/// The number that the system knows the inserted cartridge by at the moment. Opening another part of
+/// the cartridge can change it, so ask each time.
+///
+/// The Switch 2 does not have the Switch 1's commands for the slot any more, and hangs up on them.
+/// Its new ones are known from tegra_slopemu and Ozone.
+u32 cartridgeHandle()
 {
-    FsDeviceOperator device;
-    check(fsOpenDeviceOperator(&device), "Cannot reach the cartridge slot");
-    bool inserted = false;
-    FsGameCardHandle handle = {};
-    Result result = fsDeviceOperatorIsGameCardInserted(&device, &inserted);
-    if (R_SUCCEEDED(result) && inserted)
-        result = fsDeviceOperatorGetGameCardHandle(&device, &handle);
-    fsDeviceOperatorClose(&device);
-    check(result, "Cannot read the cartridge");
-    if (!inserted)
+    const std::string problem = "Cannot reach the cartridge slot";
+    OpenedDevice device = openWith<OpenedDevice>(400, problem); // OpenDeviceOperator
+    const u8 cartridgeSlot = 3;
+    FsDeviceOperator raw = {};
+    check(serviceDispatchIn(&device.get()->s, 800, cartridgeSlot, .out_num_objects = 1, .out_objects = &raw.s), problem); // OpenStorageDeviceManager
+    OpenedDevice slot(raw);
+    u8 inserted = 0;
+    check(serviceDispatchOut(&slot.get()->s, 0, inserted), problem); // IsInserted
+    if (!(inserted & 1))
         throw Error("No cartridge is inserted");
 
+    raw = {};
+    check(serviceDispatch(&slot.get()->s, 10, .out_num_objects = 1, .out_objects = &raw.s), problem); // OpenOperator
+    OpenedDevice operations(raw);
+    const auto read = [&operations](u32& handle) {
+        const u32 getHandle = 2;
+        s64 size = 0;
+        return serviceDispatchInOut(&operations.get()->s, 10, getHandle, size, // OperateOut
+            .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out | SfBufferAttr_HipcMapTransferAllowsNonSecure },
+            .buffers = { { &handle, sizeof(handle) } },
+        );
+    };
+    u32 handle = 0;
+    Result result = read(handle);
+    if (R_FAILED(result)) {
+        const u32 prepare = 4; // The system itself does this first.
+        serviceDispatchIn(&operations.get()->s, 0, prepare); // Operate
+        result = read(handle);
+    }
+    check(result, "Cannot read the cartridge");
+    return handle;
+}
+
+NodePtr cartridge(Job& job)
+{
+    cartridgeHandle(); // Tells now if there is none.
     Nodes parts;
-    const std::pair<FsGameCardPartition, const char*> partitions[] = { { FsGameCardPartition_Update, "update" }, { FsGameCardPartition_Normal, "normal" },
-        { FsGameCardPartition_Secure, "secure" }, { FsGameCardPartition_Logo, "logo" } };
-    for (const auto& partition : partitions) {
-        const auto open = [handle, id = partition.first] {
-            FsFileSystem fs;
-            check(fsOpenGameCardFileSystem(&fs, &handle, id), "Cannot open this part of the cartridge");
-            return fs;
-        };
-        try {
-            FsFileSystem fs = open();
-            fsFsClose(&fs);
-            parts.push_back(fileSystemNode(partition.second, open));
-        } catch (const Error& error) {
-            job.problem(std::string(partition.second) + ": " + error.what());
-        }
-    }
-    for (u32 area = 0; area < 2; area++) {
-        const auto open = [handle, area] {
+    const auto addFiles = [&](FsGameCardPartition partition, const std::string& name) {
+        const auto open = [partition] {
             const struct {
-                FsGameCardHandle handle;
-                u32 area;
-            } in = { handle, area };
-            FsStorage storage = {};
-            check(serviceDispatchIn(fsGetServiceSession(), 30, in, .out_num_objects = 1, .out_objects = &storage.s), "Cannot open the raw data of the cartridge");
-            return storage;
+                u32 handle, partition;
+            } in = { cartridgeHandle(), static_cast<u32>(partition) };
+            return openWith<OpenedFiles>(31, in, "Cannot open this part of the cartridge"); // OpenGameCardFileSystem
         };
         try {
-            FsStorage storage = open();
-            s64 size = 0;
-            const Result sized = fsStorageGetSize(&storage, &size);
-            fsStorageClose(&storage);
-            check(sized, "Cannot read the size");
-            parts.push_back(Node::file(area ? "raw_secure.bin" : "raw_normal.bin", size, [open] { return std::make_unique<StorageReader>(open()); }));
+            open();
+            parts.push_back(fileSystemNode(name, open));
         } catch (const Error& error) {
-            job.problem(std::string(area ? "raw_secure.bin: " : "raw_normal.bin: ") + error.what());
+            job.problem(name + ": " + error.what());
         }
-    }
+    };
+    const auto addRaw = [&](u32 area, const std::string& name) {
+        try {
+            parts.push_back(dataNode(name, [area] {
+                const struct {
+                    u32 handle, area;
+                } in = { cartridgeHandle(), area };
+                return openWith<OpenedData>(30, in, "Cannot open the raw data of the cartridge"); // OpenGameCardStorage
+            }));
+        } catch (const Error& error) {
+            job.problem(name + ": " + error.what());
+        }
+    };
+    addFiles(FsGameCardPartition_Update, "update");
+    addFiles(FsGameCardPartition_Normal, "normal");
+    addFiles(FsGameCardPartition_Logo, "logo");
+    addRaw(0, "raw_normal.bin");
+    // Last, because games are in this area, and the cartridge stays switched to the one that was read last.
+    addFiles(FsGameCardPartition_Secure, "secure");
+    addRaw(1, "raw_secure.bin");
     if (parts.empty())
-        throw Error("Nothing on the cartridge can be read");
+        throw Error(job.problems().back());
     return Node::folder("Cartridge", std::move(parts));
 }
 
-/// Without the serial number and anything else that tells one console from another.
 NodePtr report(Job& job)
 {
     std::string text = "YADT " APP_VERSION " console report\nFirmware: " + firmwareVersion() + "\n";
@@ -315,20 +348,33 @@ NodePtr report(Job& job)
     return Node::text("Console report.txt", text);
 }
 
-std::vector<u64> systemTitles(NcmContentMetaType type)
+struct SystemTitle {
+    u64 id;
+    u8 attributes; ///< Of its program: for which console it is made.
+};
+
+std::vector<SystemTitle> systemTitles(NcmContentMetaType type)
 {
     NcmContentMetaDatabase database;
     check(ncmOpenContentMetaDatabase(&database, NcmStorageId_BuiltInSystem), "Cannot open the console's list of contents");
     std::vector<NcmContentMetaKey> keys(1024);
     s32 total = 0, count = 0;
     const Result result = ncmContentMetaDatabaseList(&database, &total, &count, keys.data(), keys.size(), type, 0, 0, ~0ULL, NcmContentInstallType_Full);
+    std::vector<SystemTitle> titles;
+    for (s32 i = 0; R_SUCCEEDED(result) && i < count; i++) {
+        SystemTitle title = { keys[i].id, 0 };
+        NcmContentInfo infos[16];
+        s32 contents = 0;
+        if (type == NcmContentMetaType_SystemProgram && R_SUCCEEDED(ncmContentMetaDatabaseListContentInfo(&database, &contents, infos, 16, &keys[i], 0)))
+            for (s32 k = 0; k < contents; k++)
+                if (infos[k].content_type == NcmContentType_Program)
+                    title.attributes = infos[k].attr & FsContentAttributes_All;
+        titles.push_back(title);
+    }
     ncmContentMetaDatabaseClose(&database);
     check(result, "Cannot list the firmware");
-    std::vector<u64> ids;
-    for (s32 i = 0; i < count; i++)
-        ids.push_back(keys[i].id);
-    std::sort(ids.begin(), ids.end());
-    return ids;
+    std::sort(titles.begin(), titles.end(), [](const SystemTitle& a, const SystemTitle& b) { return a.id < b.id; });
+    return titles;
 }
 
 } // namespace
@@ -336,38 +382,19 @@ std::vector<u64> systemTitles(NcmContentMetaType type)
 NodePtr systemDataFolder()
 {
     Nodes folders;
-    for (const u64 id : systemTitles(NcmContentMetaType_SystemData))
-        folders.push_back(Node::folder(titleId(id), [id] {
-            const auto open = [id] {
-                FsStorage storage;
-                check(fsOpenDataStorageByDataId(&storage, id, NcmStorageId_BuiltInSystem), "Cannot open the system data");
-                return storage;
-            };
-            FsStorage storage = open();
-            s64 size = 0;
-            const Result result = fsStorageGetSize(&storage, &size);
-            fsStorageClose(&storage);
-            check(result, "Cannot read the size");
-            return openRomfs(Node::file("romfs.bin", size, [open] { return std::make_unique<StorageReader>(open()); }));
+    for (const auto& title : systemTitles(NcmContentMetaType_SystemData))
+        folders.push_back(Node::folder(titleId(title.id), [id = title.id] {
+            return openRomfs(dataNode("romfs.bin", [id] { return openDataTitle(id, NcmStorageId_BuiltInSystem, "Cannot open the system data"); }));
         }, false));
     return Node::folder("System data", std::move(folders));
 }
 
 NodePtr systemProgramsFolder()
 {
-    if (smGetServiceOverride(smEncodeName("fsp-ldr")) == INVALID_HANDLE)
-        throw Error("The system's programs need the loader's service, which this start of YADT did not get from kaiHEN");
     Nodes folders;
-    for (const u64 id : systemTitles(NcmContentMetaType_SystemProgram))
-        folders.push_back(fileSystemNode(titleId(id), [id] {
-            check(fsldrInitialize(), "Cannot open the loader's service");
-            FsCodeInfo info;
-            FsFileSystem fs;
-            const Result result = fsldrOpenCodeFileSystem(&info, id, NcmStorageId_BuiltInSystem, "", FsContentAttributes_None, &fs);
-            fsldrExit();
-            check(result, "Cannot open the program");
-            return fs;
-        }));
+    for (const auto& title : systemTitles(NcmContentMetaType_SystemProgram))
+        folders.push_back(fileSystemNode(titleId(title.id),
+            [title] { return openProgram(title.id, NcmStorageId_BuiltInSystem, title.attributes, "Cannot open the program"); }));
     return Node::folder("System programs", std::move(folders));
 }
 
@@ -394,7 +421,8 @@ std::vector<Extra> listExtras()
         { "Save data", "Of all games and users. Read-only.", gameSaves, personal },
         { "System save data", "The settings and records of the system. Read-only; parts in use are left out.", systemSaves, personal },
         { "Album", "Screenshots and videos in the console and on the SD card.", album, "" },
-        { "Cartridge", "All parts of the inserted cartridge, as files and raw.", cartridge, "" },
+        { "Cartridge", "All parts of the inserted cartridge, as files and raw.", cartridge,
+            "This switches the cartridge to raw reading. If a game on it does not start afterwards, take the cartridge out and put it in again." },
         { "Icons", "The HOME Menu icon of every game.", icons, "" },
         { "List of games", "IDs, versions and add-ons as a table.", titleList, "" },
         { "Play time", "Hours and number of starts for each game, as a table.", playTime, "" },

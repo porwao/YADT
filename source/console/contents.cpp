@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
+#include <mutex>
+#include <set>
 
 namespace yadt::console {
 
@@ -20,6 +23,21 @@ struct Storage {
     Storage& operator=(const Storage&) = delete;
     NcmContentStorage storage;
 };
+
+/// The storage's connection, the same one for everybody who uses it at the same time.
+///
+/// The service has only a few connections for the whole system. When one app takes them all, the
+/// HOME Menu and everything else waits for one for ever.
+std::shared_ptr<Storage> openedStorage(NcmStorageId id)
+{
+    static std::mutex mutex;
+    static std::map<NcmStorageId, std::weak_ptr<Storage>> opened;
+    const std::lock_guard<std::mutex> lock(mutex);
+    auto storage = opened[id].lock();
+    if (!storage)
+        opened[id] = storage = std::make_shared<Storage>(id);
+    return storage;
+}
 
 struct Database {
     explicit Database(NcmStorageId id) { check(ncmOpenContentMetaDatabase(&database, id), "Cannot open the console's list of contents"); }
@@ -61,11 +79,8 @@ private:
     Sha256 hash_;
 };
 
-} // namespace
-
-std::vector<NcmContentMetaKey> titlesIn(NcmStorageId place)
+std::vector<NcmContentMetaKey> titlesIn(Database& database)
 {
-    Database database(place);
     std::vector<NcmContentMetaKey> keys(1024);
     s32 total = 0, written = 0;
     while (true) {
@@ -79,18 +94,16 @@ std::vector<NcmContentMetaKey> titlesIn(NcmStorageId place)
     return keys;
 }
 
-Nodes encryptedFiles(NcmStorageId place, const NcmContentMetaKey& key, std::set<std::string>* known)
+/// Adds a title's files that are not in `known` yet.
+void addFiles(Nodes& files, const std::shared_ptr<Storage>& storage, Database& database, const NcmContentMetaKey& key, std::set<std::string>& known)
 {
-    const auto storage = std::make_shared<Storage>(place);
-    Database database(place);
-    Nodes files;
     for (s32 start = 0;;) {
         NcmContentInfo infos[16];
         s32 count = 0;
         check(ncmContentMetaDatabaseListContentInfo(&database.database, &count, infos, 16, &key, start), "Cannot list title " + titleId(key.id));
         for (s32 i = 0; i < count; i++) {
             const std::string id = hex(&infos[i].content_id, sizeof(NcmContentId));
-            if (known && !known->insert(id).second)
+            if (!known.insert(id).second)
                 continue;
             u64 size = 0;
             ncmContentInfoSizeToU64(&infos[i], &size);
@@ -102,6 +115,21 @@ Nodes encryptedFiles(NcmStorageId place, const NcmContentMetaKey& key, std::set<
         if (count < 16)
             break;
     }
+}
+
+} // namespace
+
+Nodes encryptedFiles(NcmStorageId place, const Job& job)
+{
+    const auto storage = openedStorage(place);
+    Database database(place);
+    Nodes files;
+    std::set<std::string> known; // Titles can share a content.
+    for (const auto& key : titlesIn(database)) {
+        job.check();
+        addFiles(files, storage, database, key, known);
+    }
+    std::sort(files.begin(), files.end(), [](const NodePtr& a, const NodePtr& b) { return a->name() < b->name(); });
     return files;
 }
 
@@ -133,7 +161,12 @@ NodePtr encryptedGame(const Title& title, const Choice& choice, bool nsp, Job& j
             }
             if (found == NcmStorageId_None)
                 throw Error("It is not on the console");
-            const Nodes files = encryptedFiles(found, key);
+            Nodes files;
+            {
+                Database database(found);
+                std::set<std::string> known;
+                addFiles(files, openedStorage(found), database, key, known);
+            }
             if (files.empty())
                 throw Error("It has no files on the console");
             // Find out now whether the console allows it, not in the middle of a dump.

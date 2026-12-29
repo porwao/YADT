@@ -6,6 +6,7 @@
 
 #include "../core/log.hpp"
 #include "../core/nacp.hpp"
+#include "licences.hpp"
 #include "readers.hpp"
 
 #include <algorithm>
@@ -24,6 +25,7 @@ struct Content {
     NcmStorageId place = NcmStorageId_None;
     char path[FS_MAX_PATH] = {};
     u64 program = 0;
+    NcmRightsId rights = {}; ///< Which licence it needs; zero for none.
     u8 attributes() const { return info.attr & FsContentAttributes_All; }
 };
 
@@ -75,40 +77,23 @@ Meta findMeta(u64 id)
             ncmContentStorageGetPath(&storage, content.path, sizeof(content.path), &content.info.content_id);
             if (R_FAILED(ncmContentStorageGetProgramId(&storage, &content.program, &content.info.content_id, static_cast<FsContentAttributes>(content.attributes()))))
                 content.program = (id & ~0xfffULL) + content.info.id_offset;
+            if (R_FAILED(ncmContentStorageGetRightsIdFromContentId(&storage, &content.rights, &content.info.content_id, static_cast<FsContentAttributes>(content.attributes()))))
+                content.rights = {};
         }
         ncmContentStorageClose(&storage);
     }
     return found;
 }
 
-/// The raw data of a content. libounce has no function for this call of the file system service.
-FsStorage openStorage(const Content& content, FsFileSystemType type)
+/// The raw data of a content. libounce has no name for this command.
+OpenedData openStorage(const Content& content, FsFileSystemType type)
 {
     const struct {
         u8 attributes;
         u8 padding[3];
         u32 type;
     } in = { content.attributes(), {}, static_cast<u32>(type) };
-    Service* session = fsGetServiceSession();
-    serviceAssumeDomain(session);
-    FsStorage storage = {};
-    check(serviceDispatchIn(session, 206, in,
-        .buffer_attrs = { SfBufferAttr_HipcPointer | SfBufferAttr_In },
-        .buffers = { { content.path, sizeof(content.path) } },
-        .out_num_objects = 1,
-        .out_objects = &storage.s,
-    ), "Cannot open the files");
-    return storage;
-}
-
-NodePtr storageNode(const std::string& name, const std::function<FsStorage()>& open)
-{
-    FsStorage storage = open();
-    s64 size = 0;
-    const Result result = fsStorageGetSize(&storage, &size);
-    fsStorageClose(&storage);
-    check(result, "Cannot read the size");
-    return Node::file(name, size, [open] { return std::make_unique<StorageReader>(open()); });
+    return openWith<OpenedData>(206, in, "Cannot open the files", content.path);
 }
 
 /// Tells the console's path service for a moment that a program is in another file, and puts back
@@ -173,42 +158,40 @@ private:
     bool open_ = false, had_ = false, set_ = false;
 };
 
-/// The program files. The system decrypts them for its own loader, whose service kaiHEN lends out.
 NodePtr openExefs(const Content& content, bool registered)
 {
-    if (smGetServiceOverride(smEncodeName("fsp-ldr")) == INVALID_HANDLE)
-        throw Error("The program files (exefs) need the loader's service, which this start of YADT did not get from kaiHEN");
     const Content copy = content;
     const auto open = [copy, registered] {
         std::unique_ptr<Registration> registration;
         if (registered)
             registration = std::make_unique<Registration>(copy.program, copy);
-        check(fsldrInitialize(), "Cannot open the loader's service");
-        FsCodeInfo info;
-        FsFileSystem fs;
-        const Result result = fsldrOpenCodeFileSystem(&info, copy.program, copy.place, "", static_cast<FsContentAttributes>(copy.attributes()), &fs);
-        fsldrExit();
-        check(result, "Cannot open the program files (exefs)");
-        return fs;
+        return openProgram(copy.program, copy.place, copy.attributes(), "Cannot open the program files (exefs)");
     };
-    FsFileSystem fs = open(); // So that a problem shows now, and not in the middle of the dump.
-    fsFsClose(&fs);
-    return fileSystemNode("exefs", open);
+    const NodePtr node = fileSystemNode("exefs", open);
+    node->children(); // So that a problem shows now, and not in the middle of the dump.
+    return node;
 }
 
 NodePtr openFiles(const std::string& name, const Content& content, FsFileSystemType type)
 {
     const Content copy = content;
     const auto open = [copy, type] {
-        FsFileSystem fs;
-        Result result = fsOpenFileSystemWithId(&fs, copy.program, type, copy.path, FsContentAttributes_All);
-        if (R_FAILED(result))
-            result = fsOpenFileSystemWithId(&fs, copy.program, type, copy.path, static_cast<FsContentAttributes>(copy.attributes()));
-        check(result, "Cannot open the files");
-        return fs;
+        const auto with = [&](u8 attributes) {
+            const struct {
+                u8 attributes;
+                u8 padding[3];
+                u32 type;
+                u64 program;
+            } in = { attributes, {}, static_cast<u32>(type), copy.program };
+            return openWith<OpenedFiles>(10, in, "Cannot open the files", copy.path); // OpenFileSystemWithId
+        };
+        try {
+            return with(FsContentAttributes_All);
+        } catch (const Error&) {
+            return with(copy.attributes());
+        }
     };
-    FsFileSystem fs = open();
-    fsFsClose(&fs);
+    open();
     return fileSystemNode(name, open);
 }
 
@@ -249,27 +232,29 @@ void readRomfs(Program& program, const Content* base, const Content* update)
 {
     if (!update) {
         const Content copy = *base;
-        program.romfs = storageNode("romfs.bin", [copy] { return openStorage(copy, ProgramData); });
+        program.romfs = dataNode("romfs.bin", [copy] { return openStorage(copy, ProgramData); });
         return;
     }
     if ((ownProgram() & ~0xfffULL) == (program.id & ~0xfffULL)) {
         const u64 id = program.id;
-        program.romfs = storageNode("romfs.bin", [id] { return openOwnStorage(id); });
+        program.romfs = dataNode("romfs.bin", [id] { return openOwnStorage(id); });
         return;
     }
     if (!base) { // Only the update has this program, so its files are complete.
         const Content copy = *update;
-        program.romfs = storageNode("romfs.bin", [copy] { return openStorage(copy, ProgramData); });
+        program.romfs = dataNode("romfs.bin", [copy] { return openStorage(copy, ProgramData); });
         return;
     }
     const u64 id = program.id;
     const auto open = [id] {
-        FsFileSystem fs;
-        check(fsOpenFileSystemWithPatch(&fs, id, ProgramData), "Cannot open the files of game and update");
-        return fs;
+        const struct {
+            u32 type;
+            u32 padding;
+            u64 program;
+        } in = { static_cast<u32>(ProgramData), 0, id };
+        return openWith<OpenedFiles>(7, in, "Cannot open the files of game and update"); // OpenFileSystemWithPatch
     };
-    FsFileSystem fs = open();
-    fsFsClose(&fs);
+    open();
     program.romfsFiles = fileSystemNode("romfs", open);
 }
 
@@ -282,11 +267,31 @@ std::string adviceFor(u64 program)
     return ". The update of a Switch 1 game cannot be read decrypted. Turn \"With update\" off for the base game, or save the update as NSP";
 }
 
+/// Has the system load the licences of a title. Returns whether it loaded any.
+bool loadLicences(const Meta& meta, u64 application)
+{
+    bool any = false;
+    std::set<std::string> tried;
+    for (const auto& content : meta.contents)
+        if (tried.insert(hex(&content.rights.rights_id, sizeof(content.rights.rights_id))).second)
+            any |= loadLicence(content.rights, application);
+    return any;
+}
+
+constexpr u32 NoLicence = 0x7d802;
+
+/// `licences`: loads what `run` may need, and tells whether there was something.
 template <typename F>
-void attempt(std::vector<std::string>& problems, const std::string& part, const std::string& advice, F run)
+void attempt(std::vector<std::string>& problems, const std::string& part, const std::string& advice, const std::function<bool()>& licences, F run)
 {
     try {
-        run();
+        try {
+            run();
+        } catch (const Error& error) {
+            if ((error.code & 0x3fffff) != NoLicence || !licences())
+                throw;
+            run();
+        }
     } catch (const Error& error) {
         problems.push_back(part + ": " + error.what() + advice);
         logLine(problems.back());
@@ -444,6 +449,10 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
     if (!choice.update && title.updateVersion)
         game.notes.push_back("Update v" + std::to_string(title.updateVersion) + " is installed, but the base game was chosen.");
 
+    const auto licences = [&] {
+        const bool first = loadLicences(base, title.id), second = loadLicences(update, title.id);
+        return first || second;
+    };
     for (auto& program : findPrograms(base, update)) {
         job.check();
         if (!choice.programs.empty() && !choice.programs.count(program.id))
@@ -452,8 +461,8 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
         const Content* const second = programContent(update, program.id);
         program.source = source;
         const std::string advice = second ? adviceFor(program.id) : "";
-        attempt(program.problems, "exefs", advice, [&] { program.exefs = openExefs(second ? *second : *first, second || program.id != title.id); });
-        attempt(program.problems, "romfs", advice, [&] { readRomfs(program, first, second); });
+        attempt(program.problems, "exefs", advice, licences, [&] { program.exefs = openExefs(second ? *second : *first, second || program.id != title.id); });
+        attempt(program.problems, "romfs", advice, licences, [&] { readRomfs(program, first, second); });
         const u8 offset = second ? second->info.id_offset : first->info.id_offset;
         const auto part = [&](u8 type) {
             const Content* content = update.find(type, offset);
@@ -462,7 +471,7 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
             return content ? content : base.find(type, 0);
         };
         if (const Content* control = part(NcmContentType_Control))
-            attempt(program.problems, "icon and name", "", [&] { program.control = openFiles("control", *control, FsFileSystemType_ContentControl)->children(); });
+            attempt(program.problems, "icon and name", "", licences, [&] { program.control = openFiles("control", *control, FsFileSystemType_ContentControl)->children(); });
         // The logo at the start of the game is in a part of its own, which not every game has.
         try {
             program.extras.push_back(openFiles("logo", second ? *second : *first, FsFileSystemType_Logo));
@@ -470,9 +479,9 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
             logLine("No logo in " + titleId(program.id) + ": " + error.what());
         }
         if (const Content* manual = part(NcmContentType_HtmlDocument))
-            attempt(program.problems, "manual", "", [&] { program.extras.push_back(openFiles("manual", *manual, FsFileSystemType_ContentManual)); });
+            attempt(program.problems, "manual", "", licences, [&] { program.extras.push_back(openFiles("manual", *manual, FsFileSystemType_ContentManual)); });
         if (const Content* legal = part(NcmContentType_LegalInformation))
-            attempt(program.problems, "legal information", "", [&] { program.extras.push_back(openFiles("legal", *legal, FsFileSystemType_ContentManual)); });
+            attempt(program.problems, "legal information", "", licences, [&] { program.extras.push_back(openFiles("legal", *legal, FsFileSystemType_ContentManual)); });
         game.programs.push_back(std::move(program));
     }
 
@@ -484,21 +493,17 @@ GameContent readGame(const Title& title, const Choice& choice, Job& job)
         addOn.name = title.name + " DLC " + std::to_string(installed.id & 0xfff);
         const Meta meta = findMeta(installed.id);
         addOn.source = "add-on v" + std::to_string(meta.key.version);
-        attempt(addOn.problems, "data", "", [&] {
+        attempt(addOn.problems, "data", "", [&] { return loadLicences(meta, title.id); }, [&] {
             const Content* const data = meta.find(NcmContentType_Data, 0);
             if (!data)
                 throw Error("It has no data of its own; it only unlocks something in the game");
             const Content copy = *data;
             const u64 id = installed.id;
             try {
-                addOn.romfs = storageNode("romfs.bin", [copy] { return openStorage(copy, FsFileSystemType_ContentData); });
+                addOn.romfs = dataNode("romfs.bin", [copy] { return openStorage(copy, FsFileSystemType_ContentData); });
             } catch (const Error& error) {
                 logLine("DLC " + titleId(id) + " by its path: " + error.what());
-                addOn.romfs = storageNode("romfs.bin", [id, copy] {
-                    FsStorage storage;
-                    check(fsOpenDataStorageByDataId(&storage, id, copy.place), "Cannot open the DLC");
-                    return storage;
-                });
+                addOn.romfs = dataNode("romfs.bin", [id, copy] { return openDataTitle(id, copy.place, "Cannot open the DLC"); });
             }
         });
         game.addOns.push_back(std::move(addOn));

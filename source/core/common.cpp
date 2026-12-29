@@ -73,6 +73,7 @@ std::string resultHint(u32 result)
         case 0x7d202: return "there is no such part";
         case 0x320002: return "the system does not allow this";
         case 0x2ee202: return "this console has no such storage, or does not allow it";
+        case 0xf601: return "the console's file service hung up on this request";
         case 0xe02: return "the system is using this at the moment";
         case 0x39a02: case 0x339a02: return "the system does not know this program";
         case 0x1491: case 0x691: return "the licence is not ready; start kaiHEN through this very game and try again";

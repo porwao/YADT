@@ -2,7 +2,9 @@
 
 A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
 
-> **This is a first prototype, and it has not run on a console yet.** The network, the USB protocol, `yadt.py` and the interface are tested on a PC, with a made-up console behind them. The parts that ask the console for data are written after tools that are known to work, but are untested. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what.
+> **This is a prototype.** On a console, the interface and "System data, decrypted" are known to work so far. The network, the USB protocol, `yadt.py` and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
+
+> **Do not use version 0.1.0.** Saving or sharing the firmware with it can take all connections of the system's content service. The HOME Menu then waits for ever, and only a restart helps. Since 0.2.0, YADT shares one connection for each storage.
 
 Only dump what you own, and do not share it.
 
@@ -18,7 +20,7 @@ Only dump what you own, and do not share it.
 | **Firmware** | All NCAs of the installed firmware, each checked against its ID | |
 | | System data and system programs, decrypted | |
 | **NAND** | Boot partitions, user data, and every other partition that can be read | Read-only, after cheeky-nands |
-| **Extras** | Saves, system saves, album, cartridge parts, icons, list of games, play time, user pictures, fonts, console report | |
+| **Extras** | Saves, system saves, album, cartridge parts, icons, list of games, play time, user pictures, fonts, console report | Reading the parts of a cartridge switches it to raw reading. If a game on it does not start afterwards, take it out and put it in again |
 
 And it can **install a saved update** again. The console's own system does that, for that one game, after you confirm it.
 
@@ -33,6 +35,8 @@ And it can **install a saved update** again. The console's own system does that,
 Copy `yadt.nro` to `sdmc:/switch/` and start it from the homebrew menu.
 
 Many Switch 2 games give out the files of their update, and some give out any files, only while they are running. YADT tells you when that is so. Start kaiHEN through that very game then, and YADT from there.
+
+The buttons and the touchscreen both work.
 
 ## Getting the dumps
 
@@ -79,7 +83,7 @@ The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/insta
 ```
 git clone --recursive https://github.com/porwao/YADT
 make -j4
-make -C tests pc
+make -C tests pc progress
 ```
 
 `source/core` does not depend on the console, `source/console` asks it for data, `source/usb` drives its USB port, `source/ui` is the interface.
@@ -91,6 +95,7 @@ make -C tests pc
 - ShareBridge by Cristonimus, for updates (MIT)
 - OunceMTP, for USB (ISC)
 - nup by a55uka, for the NUP format (MIT)
+- [tegra_slopemu](https://github.com/Malev0/tegra_slopemu) and Ozone by Malev0, for what they found out about the Switch 2's system services, such as its new cartridge commands
 - KaiDump, for showing the ways to a game's files. YADT's code is written anew.
 
 Their licences are in `licenses/`. YADT is under the [GPL-3.0](LICENSE).
