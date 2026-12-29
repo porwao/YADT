@@ -336,7 +336,7 @@ private:
         } catch (const Cancelled&) {
             throw;
         } catch (const Error& error) {
-            job_.problem(shown + ": " + error.what());
+            job_.problem((shown.empty() ? node->name() : shown) + ": " + error.what());
             return;
         }
         for (const auto& child : children) {
@@ -492,6 +492,8 @@ CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOpti
         const auto problemsBefore = job.problems().size();
         if (node->isFolder()) {
             copier.copy(node, part, "");
+            if (!copier.result.files && job.problems().size() > problemsBefore)
+                throw Error("Nothing could be read. " + job.problems().back()); // An earlier dump stays.
             job.say("Finishing");
             if (options.checksums && !copier.checksums.empty())
                 writeText(part + "/SHA256SUMS", copier.checksums);

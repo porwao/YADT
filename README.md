@@ -14,6 +14,7 @@ Only dump what you own, and do not share it.
 |---|---|---|
 | **Games** | Switch 1 and Switch 2, digital and cartridge: exefs, romfs, NACP, icons, logo, manual | Decrypted, as folders, as TAR, or with `romfs.bin` |
 | | Base game, with or without the update, with or without DLC | You choose which program of a collection or a Switch 2 Edition |
+| | Single files or folders of a game | "Pick single files" in the window of a game shows what is inside. Goes to `sdmc:/yadt/Files` |
 | | NUP | [Not recommended](#nup) |
 | **Encrypted** | The installed update as NSP | The console's own system hands it out, as in ShareBridge |
 | | Game, update and DLC as NSP or NCA | Experimental: whether a Switch 2 allows this is unknown |
@@ -102,7 +103,7 @@ The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/insta
 ```
 git clone --recursive https://github.com/porwao/YADT
 make -j4
-make -C tests pc progress yolo records
+make -C tests pc progress yolo records browse
 ```
 
 `source/core` does not depend on the console, `source/console` asks it for data, `source/usb` drives its USB port, `source/ui` is the interface.

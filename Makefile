@@ -22,7 +22,7 @@ DATA		:=	data
 INCLUDES	:=	source
 APP_TITLE	:=	YADT
 APP_AUTHOR	:=	YADT contributors
-APP_VERSION	:=	0.3.1
+APP_VERSION	:=	0.4.0
 TARGET		:=	yadt
 
 ROMFS				:=	resources
