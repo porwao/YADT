@@ -43,6 +43,8 @@ const NcmStorageId GamePlaces[] = { NcmStorageId_GameCard, NcmStorageId_SdCard, 
 
 /// The newest version of a game, update or add-on that is on this console.
 Meta findMeta(u64 id);
+/// The same for a part of the firmware.
+Meta findSystemMeta(u64 id);
 
 /// Whether kaiHEN started YADT in the place of this game, or of a part of it. The system gives the
 /// data of game and update as one only to the running game.

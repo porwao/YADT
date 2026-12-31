@@ -19,9 +19,6 @@ struct Extra {
 /// Everything besides games, firmware and NAND that can be saved. All of it is only read.
 std::vector<Extra> listExtras();
 
-/// The firmware's data and programs decrypted, by title ID.
-NodePtr systemDataFolder();
-NodePtr systemProgramsFolder();
 /// The save data of one game, for each user. Null when there is none.
 NodePtr savesOf(u64 application, const std::string& name);
 

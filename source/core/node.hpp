@@ -87,6 +87,12 @@ NodePtr find(const NodePtr& root, const std::string& path);
 /// The child with this name; null when there is none.
 NodePtr childOf(const NodePtr& folder, const std::string& name);
 
+/// The same tree for something that keeps all of its nodes, such as a TAR. Its nodes know only their
+/// path, and it lists the real folders again when they are needed. So of what the console has to open
+/// for the folders, only what belongs to the last path stays open, and not everything at once: that
+/// would lock hundreds of save data and programs, which the system itself needs, too.
+NodePtr sparing(const NodePtr& root);
+
 struct TreeSize {
     u64 files = 0, folders = 0, bytes = 0;
 };

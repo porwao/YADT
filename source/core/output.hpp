@@ -46,6 +46,7 @@ void stream(Reader& reader, u64 size, const Job& job, const std::function<void(c
 struct CopyOptions {
     bool verify = false;     ///< Read everything back and compare.
     bool checksums = true;   ///< Add the SHA-256 of each file.
+    bool tar = false;        ///< Pack a folder into one TAR, which the card takes much faster than many small files.
     int splitLarge = -1;     ///< 1 or 0; -1: find out whether the card needs it.
     /// Bytes free in the folder; empty: do not check.
     std::function<u64(const std::string&)> freeSpace;
@@ -62,7 +63,7 @@ struct CopyResult {
 ///
 /// It is written under a name ending in ".part" and gets its real name only when complete, in
 /// place of an earlier dump. Files that cannot be read are listed in the job's problems and in
-/// PROBLEMS.txt; everything else is still copied. When cancelled, nothing stays behind.
+/// PROBLEMS.txt; everything else is still copied. In a TAR, such a file has zeros in its place. When cancelled, nothing stays behind.
 CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOptions& options, Job& job);
 
 /// Puts a finished file or folder "<path>.part" in place of `path`, and checks that it is there.

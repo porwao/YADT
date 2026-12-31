@@ -30,13 +30,14 @@ void Settings::load()
         read("code", code);
         read("receive", receive);
         read("grid", grid);
+        read("tar", tar);
     }
 }
 
 void Settings::save() const
 {
     std::ofstream file(settingsPath(), std::ios::trunc);
-    file << "verify=" << verify << "\nchecksums=" << checksums << "\ncode=" << code << "\nreceive=" << receive << "\ngrid=" << grid << "\n";
+    file << "verify=" << verify << "\nchecksums=" << checksums << "\ncode=" << code << "\nreceive=" << receive << "\ngrid=" << grid << "\ntar=" << tar << "\n";
     if (!file.flush())
         logLine("The settings could not be saved");
 }
@@ -284,13 +285,14 @@ void runJob(const std::string& title, std::function<std::string(Job&)> work) { o
 
 void share(ShareRequest request) { openPage(new SharePage(std::move(request))); }
 
-void saveToCard(const std::string& title, const std::string& folder, std::function<NodePtr(Job&)> make)
+void saveToCard(const std::string& title, const std::string& folder, std::function<NodePtr(Job&)> make, Pack pack)
 {
-    runJob(title, [folder, make = std::move(make)](Job& job) {
+    runJob(title, [folder, make = std::move(make), tar = pack == Pack::Always || (pack == Pack::AsSet && settings().tar)](Job& job) {
         const NodePtr node = make(job);
         CopyOptions options;
         options.verify = settings().verify;
         options.checksums = settings().checksums;
+        options.tar = tar;
         options.freeSpace = console::freeSpace;
         const std::string to = std::string(console::Root) + (folder.empty() ? "" : "/" + folder);
         const CopyResult result = copyTo(node, to, options, job);

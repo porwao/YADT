@@ -175,7 +175,7 @@ void start(const PlanPtr& plan, bool usb, bool network)
         } else if (plan->format == Format::Nup)
             runJob("Dump " + name, [plan](Job& job) { return writeNups(*plan, job); });
         else
-            saveToCard("Dump " + name, "Games", [plan](Job& job) { return make(*plan, job, true); });
+            saveToCard("Dump " + name, "Games", [plan](Job& job) { return make(*plan, job, true); }, Pack::Never);
     };
     unlessModded(*plan, [plan, go] { plan->format == Format::Nup ? askFirst(NupWarning, go) : go(); });
 }
@@ -313,7 +313,7 @@ brls::View* encryptedTab(const PlanPtr& plan)
         list->addView(action(name, description, [plan, nsp] {
             askFirst("The game, its update and DLC in encrypted form, as the console stores them, without a licence (ticket). Nobody has tried this on a Switch 2 yet. "
                      "If the console refuses, YADT says so and nothing is saved.", [plan, nsp] {
-                saveToCard("Encrypted files of " + plan->title.name, "Games", [plan, nsp](Job& job) { return console::encryptedGame(plan->title, plan->choice, nsp, job); });
+                saveToCard("Encrypted files of " + plan->title.name, "Games", [plan, nsp](Job& job) { return console::encryptedGame(plan->title, plan->choice, nsp, job); }, Pack::Never);
             });
         }));
     };

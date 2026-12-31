@@ -465,55 +465,7 @@ NodePtr report(Job& job)
     return Node::text("Console report.txt", text);
 }
 
-struct SystemTitle {
-    u64 id;
-    u8 attributes; ///< Of its program: for which console it is made.
-};
-
-std::vector<SystemTitle> systemTitles(NcmContentMetaType type)
-{
-    NcmContentMetaDatabase database;
-    check(ncmOpenContentMetaDatabase(&database, NcmStorageId_BuiltInSystem), "Cannot open the console's list of contents");
-    std::vector<NcmContentMetaKey> keys(1024);
-    s32 total = 0, count = 0;
-    const Result result = ncmContentMetaDatabaseList(&database, &total, &count, keys.data(), keys.size(), type, 0, 0, ~0ULL, NcmContentInstallType_Full);
-    std::vector<SystemTitle> titles;
-    for (s32 i = 0; R_SUCCEEDED(result) && i < count; i++) {
-        SystemTitle title = { keys[i].id, 0 };
-        NcmContentInfo infos[16];
-        s32 contents = 0;
-        if (type == NcmContentMetaType_SystemProgram && R_SUCCEEDED(ncmContentMetaDatabaseListContentInfo(&database, &contents, infos, 16, &keys[i], 0)))
-            for (s32 k = 0; k < contents; k++)
-                if (infos[k].content_type == NcmContentType_Program)
-                    title.attributes = infos[k].attr & FsContentAttributes_All;
-        titles.push_back(title);
-    }
-    ncmContentMetaDatabaseClose(&database);
-    check(result, "Cannot list the firmware");
-    std::sort(titles.begin(), titles.end(), [](const SystemTitle& a, const SystemTitle& b) { return a.id < b.id; });
-    return titles;
-}
-
 } // namespace
-
-NodePtr systemDataFolder()
-{
-    Nodes folders;
-    for (const auto& title : systemTitles(NcmContentMetaType_SystemData))
-        folders.push_back(Node::folder(titleId(title.id), [id = title.id] {
-            return openRomfs(dataNode("romfs.bin", [id] { return openDataTitle(id, NcmStorageId_BuiltInSystem, "Cannot open the system data"); }));
-        }, false));
-    return Node::folder("System data", std::move(folders));
-}
-
-NodePtr systemProgramsFolder()
-{
-    Nodes folders;
-    for (const auto& title : systemTitles(NcmContentMetaType_SystemProgram))
-        folders.push_back(fileSystemNode(titleId(title.id),
-            [title] { return openProgram(title.id, NcmStorageId_BuiltInSystem, title.attributes, "Cannot open the program"); }));
-    return Node::folder("System programs", std::move(folders));
-}
 
 NodePtr savesOf(u64 application, const std::string& name)
 {
@@ -583,8 +535,10 @@ std::vector<Extra> listExtras()
             "Error reports can have your console's serial number and data about your network. Do not share them with others." },
         { "User pictures", "The pictures of all users.", pictures, "" },
         { "System fonts", "The console's own fonts.", fonts, "" },
+        { "System sounds", "The sounds of the HOME Menu, the settings and the system's other apps, as WAV files with their names.", systemSounds, "",
+            [](const Job&) -> u64 { return 0x18000000; } }, // To know it, all of them would have to be searched.
         { "System data, decrypted", "What the firmware's data titles hold.", [](Job&) { return systemDataFolder(); }, "", system(NcmContentMetaType_SystemData) },
-        { "System programs, decrypted", "The program files of the firmware.", [](Job&) { return systemProgramsFolder(); }, "", system(NcmContentMetaType_SystemProgram) },
+        { "System programs, decrypted", "Program files (exefs) and data (romfs) of the HOME Menu and everything else that belongs to the system.", [](Job&) { return systemProgramsFolder(); }, "", system(NcmContentMetaType_SystemProgram) },
         { "Console report", "Firmware, storage and how YADT was started. Without the serial number.", report, "" },
     };
 }

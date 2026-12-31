@@ -12,4 +12,12 @@ std::string firmwareVersion();
 /// .cnmt.nca for the lists of files. Throws an Error when the list cannot be read.
 NodePtr firmwareFolder(const Job& job);
 
+/// The files of the firmware's data titles, decrypted, by title ID.
+NodePtr systemDataFolder();
+/// The firmware's programs, decrypted: for each one its program files (exefs) and, where it has any,
+/// its data (romfs).
+NodePtr systemProgramsFolder();
+/// All sounds in the two above, as WAV files, together with the files they are from.
+NodePtr systemSounds(Job& job);
+
 } // namespace yadt::console

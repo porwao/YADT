@@ -38,10 +38,10 @@ const Content* Meta::program(u64 id) const
     return nullptr;
 }
 
-Meta findMeta(u64 id)
+static Meta findIn(u64 id, const std::vector<NcmStorageId>& places)
 {
     Meta found;
-    for (const auto place : GamePlaces) {
+    for (const auto place : places) {
         NcmContentMetaDatabase database;
         if (R_FAILED(ncmOpenContentMetaDatabase(&database, place)))
             continue;
@@ -76,6 +76,9 @@ Meta findMeta(u64 id)
     }
     return found;
 }
+
+Meta findMeta(u64 id) { return findIn(id, { std::begin(GamePlaces), std::end(GamePlaces) }); }
+Meta findSystemMeta(u64 id) { return findIn(id, { NcmStorageId_BuiltInSystem }); }
 
 OpenedData openStorage(const Content& content, FsFileSystemType type)
 {

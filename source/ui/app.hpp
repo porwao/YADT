@@ -16,6 +16,7 @@ struct Settings {
     bool code = true;           ///< Ask for a code over the network.
     bool receive = false;       ///< Take updates from the PC.
     bool grid = false;          ///< The games as icons instead of a list.
+    bool tar = false;           ///< One TAR instead of a folder.
     void load();
     void save() const;
 };
@@ -30,8 +31,10 @@ void askFirst(const std::string& text, std::function<void()> confirmed);
 /// Runs something long with its progress on the screen. B stops it. `work` runs in a thread of its
 /// own and returns the text for the end.
 void runJob(const std::string& title, std::function<std::string(Job&)> work);
+/// Whether a folder becomes one TAR on the SD card.
+enum class Pack { AsSet, Never, Always };
 /// Saves a file or folder below `folder` on the SD card, with progress. `make` runs in the thread.
-void saveToCard(const std::string& title, const std::string& folder, std::function<NodePtr(Job&)> make);
+void saveToCard(const std::string& title, const std::string& folder, std::function<NodePtr(Job&)> make, Pack pack = Pack::AsSet);
 
 /// Hands out a tree until the user presses B, and shows how to get at it.
 struct ShareRequest {

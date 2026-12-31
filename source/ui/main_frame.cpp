@@ -40,15 +40,22 @@ brls::View* aboutText()
                        "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it."));
     list->addView(new brls::Header("Thanks to"));
     list->addView(text("borealis and the Locale Switcher (interface), cheeky-nands by ave (NAND), ShareBridge by Cristonimus (updates), OunceMTP (USB), "
-                       "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0 and All That Is Kept There by Critical Thinking Horizon (the Switch 2's services), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
+                       "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0, All That Is Kept There by Critical Thinking Horizon and ns2-fwftp by onijuiku (the Switch 2's services), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
     return list;
+}
+
+NodePtr wholeFirmware(Job& job)
+{
+    job.say("Listing the firmware");
+    const NodePtr encrypted = console::firmwareFolder(job);
+    return Node::folder(encrypted->name() + " complete", Nodes { encrypted, console::systemDataFolder(), console::systemProgramsFolder() });
 }
 
 void addFirmware(brls::List* list)
 {
     list->addView(new brls::Header("Firmware"));
     const std::string version = console::firmwareVersion();
-    list->addView(text("Installed firmware: " + (version.empty() ? "unknown" : version)));
+    list->addView(text("Installed firmware: " + (version.empty() ? "unknown" : version) + ". It belongs to Nintendo and can have certificates in it, so keep a dump for yourself."));
     list->addView(action("Save the firmware", "All files of the installed firmware as encrypted NCAs, each checked against its ID.", [] {
         saveToCard("Save the firmware", "Firmware", [](Job& job) {
             job.say("Listing the firmware");
@@ -58,16 +65,23 @@ void addFirmware(brls::List* list)
     list->addView(action("Save the system data, decrypted", "Fonts, pictures, sounds and other data of the firmware as files.", [] {
         saveToCard("Save the system data", "Firmware", [](Job&) { return console::systemDataFolder(); });
     }));
-    list->addView(action("Save the system programs, decrypted", "The program files (exefs) of the firmware.", [] {
+    list->addView(action("Save the system programs, decrypted", "Program files (exefs) and data (romfs) of the HOME Menu, the settings and all others.", [] {
         saveToCard("Save the system programs", "Firmware", [](Job&) { return console::systemProgramsFolder(); });
+    }));
+    list->addView(action("Save all of it in one TAR file", "The three above together. By far the fastest: an SD card takes long for many small files.", [] {
+        saveToCard("Save all of the firmware", "Firmware", wholeFirmware, Pack::Always);
+    }));
+    list->addView(action("Save the system sounds as WAV", "All sounds of the HOME Menu, the settings and the system's other apps, with their names.", [] {
+        saveToCard("Save the system sounds", "Firmware", console::systemSounds);
+    }));
+    list->addView(action("Look into the firmware", "Folder by folder, to save single files or folders.", [] {
+        browse("Firmware", [](Job&) { return Node::folder("Firmware", Nodes { console::systemDataFolder(), console::systemProgramsFolder() }); });
     }));
     list->addView(action("Send the firmware over USB, WiFi or LAN", "All of the above, without the SD card.", [] {
         ShareRequest request;
         request.title = "Share the firmware";
         request.usb = true;
-        request.make = [](Job& job) {
-            return Node::folder("YADT", Nodes { console::firmwareFolder(job), console::systemDataFolder() });
-        };
+        request.make = [](Job& job) { return Node::renamed(wholeFirmware(job), "YADT"); };
         share(std::move(request));
     }));
 }
@@ -247,6 +261,7 @@ brls::View* settingsTab()
         list->addView(item);
     };
     add("Games as icons", &Settings::grid, "Instead of a list. Press Y to see the change.");
+    add("Folders as TAR", &Settings::tar, "Packs the firmware, extras, NAND files and a YOLO Dump into TAR files. Much faster with many small files; the PC unpacks them. For a single game, its own format counts.");
     add("Check after writing", &Settings::verify, "Reads every file back from the SD card and compares it. Takes about twice as long.");
     add("Write checksums", &Settings::checksums, "Adds the SHA-256 of every file to a dump.");
     add("Code for the network", &Settings::code, "Only who has the code on the console's screen can connect. The NAND scripts of cheeky-nands know no code, so they need this off. Do that in your own network only.");

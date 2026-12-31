@@ -2,7 +2,7 @@
 
 A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
 
-> **This is a prototype.** On a console, the interface, the file browser, "System data, decrypted" and "System save data" are known to work so far. New in 0.5.0 and not yet tried on one: reading games other than the running one, NSD, and the NAND as files. Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
+> **This is a prototype.** On a console, the interface, the file browser, "System data, decrypted" and "System save data" are known to work so far. Not yet tried on one: reading games other than the running one, NSD, and the NAND as files (new in 0.5.0), the data of system programs, the system sounds, and dumps as TAR (new in 0.6.0). Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
 
 > **Do not use version 0.1.0.** Saving or sharing the firmware with it can take all connections of the system's content service. The HOME Menu then waits for ever, and only a restart helps. Since 0.2.0, YADT shares one connection for each storage.
 
@@ -20,7 +20,9 @@ Only dump what you own, and do not share it.
 | **Encrypted** | The installed update as NSP | The console's own system hands it out, as in ShareBridge |
 | | Game, update and DLC as NSP or NCA | Experimental: whether a Switch 2 allows this is unknown |
 | **Firmware** | All NCAs of the installed firmware, each checked against its ID | |
-| | System data and system programs, decrypted | |
+| | System data and system programs, decrypted | Of a program both its files (exefs) and its data (romfs) |
+| | The system's sounds as WAV | [HOME Menu, settings, keyboard and the other apps](#system-sounds) |
+| | Single files or folders | "Look into the firmware" |
 | **NAND, raw** | Boot partitions, user data, and every other partition that can be read | Read-only, after cheeky-nands |
 | **NAND, decrypted** | The partitions as files: system, user, calibration, safe mode, all or one | Read-only. Which ones open is [up to the console](#nand-as-files) |
 | | Single files or folders of the NAND | "Look into the NAND" is a browser like the one for games |
@@ -46,6 +48,8 @@ The buttons and the touchscreen both work.
 ## Getting the dumps
 
 **SD card.** Everything goes to `sdmc:/yadt`. Every dump has the SHA-256 of its files. On FAT32 cards, files over 4 GiB are split; `python3 yadt.py join <folder>` puts them together.
+
+An SD card takes long for thousands of small files. **"Folders as TAR"** in the settings packs the firmware, extras, NAND files and every part of a YOLO Dump into one TAR each. "Save all of it in one TAR file" does that for the whole firmware right away. A file that cannot be read has zeros in its place there, and `<name>.tar.PROBLEMS.txt` names it. Every common program for archives unpacks a TAR; if it is in pieces, join them first.
 
 **USB.** Connect the console to the PC. It shows up like a phone (MTP) on Windows, macOS (with an MTP program) and Linux.
 
@@ -80,7 +84,16 @@ A part that cannot be read or does not fit is left out, and the next one follows
 - **PC:** copy the folder "YOLO Dump" over USB, or use `python3 yadt.py <address> --code <code> yolo dumps`. The command fetches everything by itself, warns when the PC has too little space, and goes on after a break. The console is locked from the first byte until the PC has everything, or has asked for nothing for two minutes.
 - **SD card:** goes to `sdmc:/yadt/YOLO Dump`. YADT warns when the space is not enough. On FAT32, files over 4 GiB are split.
 
-Games come decrypted and encrypted, and the one that YADT was started through once more without its update. The same data in other packings (TAR, NUP, `romfs.bin`) is left out. The size is an estimate: how large a game is decrypted shows only while dumping it.
+Games come decrypted and encrypted, and the one that YADT was started through once more without its update. The same data in other packings (NUP, `romfs.bin`) is left out. The size is an estimate: how large a game is decrypted shows only while dumping it.
+
+## System sounds
+
+YADT looks through the data of all programs and data titles of the firmware, and saves every sound that it finds as a WAV file, in a folder for each app. Next to them, in `Original files`, are the unchanged archives. `Overview.txt` lists what was found where, and in which format.
+
+- It reads BFSAR, BFWAR, BFGRP, BARS, BFWAV, BWAV and BFSTM, also inside SARC, Zstandard and Yaz0. The sounds keep the names that the archive has for them. Those without one get a number.
+- It takes the plain recording. What the system changes while playing, such as pitch, volume or an order of notes, is only in the original.
+- Sounds in a codec that YADT does not know, such as Opus, are saved as they are. [vgmstream](https://github.com/vgmstream/vgmstream) plays most of them.
+- Which formats the apps of a Switch 2 use was not known when this was written. If something is missing, please open an issue with your `Overview.txt`, but without the sounds: they belong to Nintendo.
 
 ## NSD
 
@@ -123,7 +136,7 @@ The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/insta
 ```
 git clone --recursive https://github.com/porwao/YADT
 make -j4
-make -C tests pc progress yolo records browse nsd added
+make -C tests pc progress yolo records browse nsd added sounds
 ```
 
 The tests need zlib and OpenSSL.
@@ -138,7 +151,9 @@ The tests need zlib and OpenSSL.
 - OunceMTP, for USB (ISC)
 - [NSD](https://github.com/Ben216k/NSD) by Ben216k, for the format, its library, and what nsd-dump knows about opening a game's files (MIT)
 - nup by a55uka, for the NUP format (MIT)
-- [tegra_slopemu](https://github.com/Malev0/tegra_slopemu) and Ozone by Malev0, for what they found out about the Switch 2's system services, such as its new cartridge commands
+- [tegra_slopemu](https://github.com/Malev0/tegra_slopemu) and Ozone by Malev0, for what they found out about the Switch 2's system services, such as its new cartridge commands, and to Malev0 for the list of the system's apps that have sounds
+- [ns2-fwftp](https://github.com/onijuiku-rgb/NS2-FWFTP) by onijuiku, for showing how the data of system programs opens on 23.0.1 (MIT)
+- Kinnay's [descriptions of Nintendo's file formats](https://github.com/Kinnay/Nintendo-File-Formats/wiki), [vgmstream](https://github.com/vgmstream/vgmstream) and [libpulsar](https://github.com/p-sam/switch-libpulsar) by p-sam, for what is known about the sound formats
 - [All That Is Kept There](https://github.com/CriticalThinkingHorizon/AllThatIsKeptThereNX2) by Critical Thinking Horizon, for finding out how a Switch 2 gives out its error reports and play history, and the system partition. A good choice to look at them on the console itself.
 - KaiDump, for showing the ways to a game's files. YADT's code is written anew.
 

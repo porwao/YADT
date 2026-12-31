@@ -141,6 +141,79 @@ NodePtr find(const NodePtr& root, const std::string& path)
     return node;
 }
 
+namespace {
+
+using Path = std::vector<std::string>;
+
+/// Follows paths from the root, and keeps the folders on the way to the last one.
+class Walker : public std::enable_shared_from_this<Walker> {
+public:
+    explicit Walker(NodePtr root) : root_(std::move(root)) {}
+
+    Nodes list(const Path& path)
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        Nodes nodes;
+        for (const auto& child : walk(path, path.size())) {
+            Path inside = path;
+            inside.push_back(child->name());
+            nodes.push_back(child->isFolder() ? folder(child->name(), std::move(inside))
+                                              : Node::file(child->name(), child->size(), [self = shared_from_this(), inside] { return self->open(inside); }));
+        }
+        return nodes;
+    }
+
+    NodePtr folder(std::string name, Path path)
+    {
+        return Node::folder(std::move(name), [self = shared_from_this(), path = std::move(path)] { return self->list(path); }, false);
+    }
+
+private:
+    ReaderPtr open(const Path& path)
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return named(walk(path, path.size() - 1), path.back())->open();
+    }
+
+    static const NodePtr& named(const Nodes& nodes, const std::string& name)
+    {
+        for (const auto& node : nodes)
+            if (node->name() == name)
+                return node;
+        throw Error(name + " is not there any more");
+    }
+
+    /// What the folder that the first `depth` parts of the path lead to has in it.
+    const Nodes& walk(const Path& path, std::size_t depth)
+    {
+        std::size_t same = 0;
+        while (same < depth && same < path_.size() && path_[same] == path[same])
+            same++;
+        path_.resize(same);
+        if (lists_.empty())
+            lists_.push_back(root_->children());
+        lists_.resize(same + 1);
+        for (std::size_t i = same; i < depth; i++) {
+            const NodePtr next = named(lists_[i], path[i]); // Not a reference: the list may move.
+            lists_.push_back(next->children());
+            path_.push_back(path[i]);
+        }
+        return lists_.back();
+    }
+
+    const NodePtr root_;
+    std::mutex mutex_;
+    Path path_;
+    std::vector<Nodes> lists_; ///< Of the root, and of each folder on `path_`.
+};
+
+} // namespace
+
+NodePtr sparing(const NodePtr& root)
+{
+    return root->isFolder() ? std::make_shared<Walker>(root)->folder(root->name(), {}) : root;
+}
+
 static void measureInto(const NodePtr& node, const std::string& path, TreeSize& total, const std::atomic<bool>* cancel,
     std::vector<std::string>* problems, const std::function<void(const TreeSize&)>& counting)
 {

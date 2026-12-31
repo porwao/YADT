@@ -12,7 +12,7 @@ CXXFLAGS += -I$(NSD)/third_party/zstd
 CORE     += $(patsubst $(NSD)/lib/%.c,build/nsd/%.o,$(wildcard $(NSD)/lib/*.c)) \
             $(patsubst $(NSD)/third_party/zstd/%.c,build/nsd/zstd/%.o,$(wildcard $(NSD)/third_party/zstd/*/*.c))
 
-all: core files build/serve pc progress yolo records browse nsd added
+all: core files build/serve pc progress yolo records browse nsd added sounds
 
 build/nsd/zstd/%.o: $(NSD)/third_party/zstd/%.c
 	@mkdir -p $(@D)
@@ -66,7 +66,11 @@ build/added_test: build/added_test.o build/host_transport.o $(CORE)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
 added: build/added_test
 	./build/added_test $(WORK)/added
+build/sounds_test: build/sounds_test.o build/host_transport.o $(CORE)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
+sounds: build/sounds_test
+	./build/sounds_test $(WORK)/sounds
 
 clean:
 	rm -rf build
-.PHONY: all core files pc progress yolo records browse nsd added clean
+.PHONY: all core files pc progress yolo records browse nsd added sounds clean

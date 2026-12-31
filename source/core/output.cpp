@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "output.hpp"
 
+#include "archive.hpp"
 #include "log.hpp"
 
 #include <algorithm>
@@ -495,9 +496,40 @@ void discard(OutputFile& out)
         removeAll(piece);
 }
 
-CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOptions& options, Job& job)
+/// Whether there is any file in a folder.
+static bool hasFile(const NodePtr& node, const Job& job)
+{
+    job.check();
+    if (!node->isFolder())
+        return true;
+    try {
+        for (const auto& child : node->children())
+            if (hasFile(child, job))
+                return true;
+    } catch (const Cancelled&) {
+        throw;
+    } catch (const Error&) { // Told already when it was listed.
+    }
+    return false;
+}
+
+static NodePtr packed(const NodePtr& folder, Job& job)
+{
+    job.say("Listing the files");
+    const auto before = job.problems().size();
+    const NodePtr light = sparing(folder);
+    light->children(); // If not even this works, there is nothing to pack.
+    const NodePtr tar = tarOf(folder->name() + ".tar", light, folder->name(), &job.cancel, [&job](const std::string& text) { job.problem(text); });
+    if (job.problems().size() > before && !hasFile(light, job))
+        throw Error("Nothing could be read. " + job.problems().back());
+    return tar;
+}
+
+CopyResult copyTo(const NodePtr& given, const std::string& folder, const CopyOptions& options, Job& job)
 {
     makeFolders(folder);
+    const auto problemsBefore = job.problems().size();
+    const NodePtr node = options.tar && given->isFolder() ? packed(given, job) : given;
     job.say("Counting files");
     std::vector<std::string> unreadable; // Reported again when copying.
     const TreeSize size = measure(node, &job.cancel, &unreadable, [&job](const TreeSize& soFar) { job.say("Counting files: " + std::to_string(soFar.files)); });
@@ -519,7 +551,6 @@ CopyResult copyTo(const NodePtr& node, const std::string& folder, const CopyOpti
     removeAll(part);
     Copier copier(options, job, split);
     try {
-        const auto problemsBefore = job.problems().size();
         if (node->isFolder()) {
             copier.copy(node, part, "");
             if (!copier.result.files && job.problems().size() > problemsBefore)

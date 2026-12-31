@@ -345,6 +345,7 @@ void toCard(const std::shared_ptr<const YoloParts>& parts, bool again)
     CopyOptions options;
     options.verify = settings().verify;
     options.checksums = settings().checksums;
+    options.tar = settings().tar;
     options.freeSpace = [](const std::string& folder) {
         const u64 free = console::freeSpace(folder), reserve = 0x4000000; // For the report and the system.
         return free > reserve ? free - reserve : 0;
