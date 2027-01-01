@@ -218,7 +218,7 @@ private:
         brls::Application::giveFocus(this);
         rebuildHints();
         old->willDisappear(true);
-        delete old;
+        deleteLater(old);
     }
 
     brls::View* makeContent()

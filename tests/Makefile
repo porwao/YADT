@@ -2,7 +2,7 @@
 CXX      ?= g++
 # The console's letters have no sign either.
 CXXFLAGS := -std=c++17 -funsigned-char -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined
-LIBS     := -lz -lcrypto -lpthread
+LIBS     := -lz -lcrypto -lmbedtls -lmbedx509 -lmbedcrypto -lpthread
 NSD      := ../lib/nsd
 PYTHON   ?= python3
 WORK     ?= build
@@ -13,7 +13,7 @@ CXXFLAGS += -I$(NSD)/third_party/zstd
 CORE     += $(patsubst $(NSD)/lib/%.c,build/nsd/%.o,$(wildcard $(NSD)/lib/*.c)) \
             $(patsubst $(NSD)/third_party/zstd/%.c,build/nsd/zstd/%.o,$(wildcard $(NSD)/third_party/zstd/*/*.c))
 
-all: core files build/serve pc progress yolo records browse nsd added sounds pictures
+all: core files build/serve pc progress yolo records browse nsd added sounds pictures download
 
 build/nsd/zstd/%.o: $(NSD)/third_party/zstd/%.c
 	@mkdir -p $(@D)
@@ -76,7 +76,11 @@ build/pictures_test: build/pictures_test.o build/host_transport.o $(CORE)
 pictures: build/pictures_test
 	rm -rf $(WORK)/pictures
 	./build/pictures_test $(WORK)/pictures
+build/download_test: build/download_test.o build/host_transport.o $(CORE)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
+download: build/download_test
+	./build/download_test $(WORK)/download
 
 clean:
 	rm -rf build
-.PHONY: all core files pc progress yolo records browse nsd added sounds pictures clean
+.PHONY: all core files pc progress yolo records browse nsd added sounds pictures download clean

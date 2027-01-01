@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "even.hpp"
 
+#include <utility>
+#include <vector>
+
 namespace yadt::ui {
 
 namespace {
+
+struct Waiting {
+    retro_time_t from; ///< In microseconds.
+    std::function<void()> run;
+};
+std::vector<Waiting> waiting;
 
 class Window : public brls::View {
 public:
@@ -49,6 +58,37 @@ private:
 };
 
 } // namespace
+
+void later(std::function<void()> run) { waiting.push_back({ 0, std::move(run) }); }
+
+void deleteLater(brls::View* view)
+{
+    waiting.push_back({ cpu_features_get_time_usec() + 1000000, [view] { delete view; } });
+}
+
+void runLater()
+{
+    std::vector<Waiting> due;
+    const retro_time_t now = cpu_features_get_time_usec();
+    for (std::size_t i = 0; i < waiting.size();) {
+        if (now < waiting[i].from) {
+            i++;
+            continue;
+        }
+        due.push_back(std::move(waiting[i]));
+        waiting.erase(waiting.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    for (const Waiting& one : due) // May add more.
+        one.run();
+}
+
+void keepScrollBars()
+{
+    for (const auto variant : { brls::ThemeVariant::LIGHT, brls::ThemeVariant::DARK }) {
+        brls::Theme* theme = brls::Application::getThemeVariantsWrapper()->getTheme(variant);
+        theme->scrollBarAlphaFull = theme->scrollBarAlphaNormal = 0.35f; // borealis starts no animation between equal values.
+    }
+}
 
 void openWindow(brls::AppletFrame* page, const std::string& title, const std::string& left, const std::string& right)
 {

@@ -40,10 +40,15 @@ jobs:
         run: git submodule update --init --depth 1 lib/nsd
 
       - name: Install the libraries
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev libmbedtls-dev
 
       - name: Test
-        run: make -j"$(nproc)" -C tests build/yolo_test build/records_test build/browse_test build/nsd_test build/added_test build/sounds_test build/pictures_test && make -C tests pc progress yolo records browse nsd added sounds pictures
+        run: make -j"$(nproc)" -C tests build/yolo_test build/records_test build/browse_test build/nsd_test build/added_test build/sounds_test build/pictures_test build/download_test && make -C tests pc progress yolo records browse nsd added sounds pictures download
+
+      # The other tests talk to servers of their own. This one shows that the app's list of authorities fits the real world.
+      - name: Download a file from the internet
+        working-directory: tests
+        run: ./build/download_test build/real https://github.com/ouncebrew/libounce/releases/download/20261127/libounce-20261127-1-any.pkg.tar.zst 5801b39badad7aa0444af3249dc43f84679c4ac61e9da9dcc9abffaad5b35d81
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

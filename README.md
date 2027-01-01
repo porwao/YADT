@@ -2,7 +2,7 @@
 
 A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
 
-> **This is a prototype.** On a console, the interface, the file browser, "System data, decrypted" and "System save data" are known to work so far, and an NSD of Celeste came out the same as nsd-dump's. Not yet tried on one: reading games other than the running one and the NAND as files (new in 0.5.0), the data of system programs, the system sounds, and dumps as TAR (new in 0.6.0), the code signatures in an NSD (new in 0.6.1), and the [viewer for textures and sounds](#looking-into-files) (new in 0.7.0). Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
+> **This is a prototype.** On a console, the interface, the file browser, "System data, decrypted" and "System save data" are known to work so far, and an NSD of Celeste came out the same as nsd-dump's. Not yet tried on one: reading games other than the running one and the NAND as files (new in 0.5.0), the data of system programs, the system sounds, and dumps as TAR (new in 0.6.0), the code signatures in an NSD (new in 0.6.1), the [viewer for textures and sounds](#looking-into-files) (new in 0.7.0), and [downloads](#downloads) (new in 0.8.0). Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the downloads, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
 
 > **Do not use version 0.1.0.** Saving or sharing the firmware with it can take all connections of the system's content service. The HOME Menu then waits for ever, and only a restart helps. Since 0.2.0, YADT shares one connection for each storage.
 
@@ -31,11 +31,14 @@ Only dump what you own, and do not share it.
 
 And it can **install a saved update** again. The console's own system does that, for that one game, after you confirm it.
 
+It also [downloads files](#downloads) from links to the SD card, and keeps links as bookmarks.
+
 ## What it never does
 
 - It does not change a game's files. The viewer shows them, and has no way to edit anything.
 - YADT does not write to the NAND, to the console's database of titles, or to any game. An update that you install yourself is the only change, and the system makes it.
 - It has no keys inside.
+- It contacts nothing on the internet by itself. Only a download that you start does, and only the servers that its link leads to, plus your network's name server.
 - It dumps only what you pick.
 
 ## Installing
@@ -69,6 +72,26 @@ python3 yadt.py check dumps
 ```
 
 `nand` compares the copy with the console afterwards. The scripts of cheeky-nands work as well, but know no code, so they need it turned off.
+
+## Downloads
+
+The tab "Downloads, updates" saves files from the internet straight to the SD card, in `sdmc:/yadt/Downloads`.
+
+- **Download a link:** type it with the buttons or the touchscreen. It stays in the keyboard until you close YADT, so a typing mistake is quickly fixed.
+- **Bookmarks** keep the links that you need again. A downloads one. X changes its link or its name, or deletes it.
+- **On a phone or PC:** YADT shows an address and a code. Open it in a browser in the same network to paste links, and to change all bookmarks at once. This page is only there while the console shows its address.
+- On a PC, `sdmc:/yadt/bookmarks.txt` can be edited with any text editor: one bookmark in each line, the link first, then a space and a name.
+
+For homebrew on GitHub, a link like `https://github.com/<owner>/<project>/releases/latest/download/<file>` always leads to the newest version, as long as the file keeps its name.
+
+What to know about it:
+
+- **It needs the link of the file itself.** YADT is no browser: it cannot log in, click buttons or run scripts. If a link leads to a web page, it says so and saves nothing. Links that a site makes for one visitor often stop working after a while.
+- **Being online is up to you.** YADT does not contact Nintendo, but a console with internet does so by itself. If yours is offline for a reason, leave it that way: a PC in the same network can hand out files without any internet, for example with `python3 -m http.server`, and then the link is `http://<address of the PC>:8000/<file>`.
+- If the connection breaks, YADT goes on where it stopped when the server allows it. If you stop a download, nothing of it is left. A file that is there already is never overwritten: the new one gets a number.
+- Encrypted links (`https`) are checked against the same list of authorities that Firefox uses. If the console's clock is wrong, that check fails. Plain `http` works too, and YADT tells you when a part of the way was not encrypted.
+- It shows the SHA-256 at the end, to compare it with the one on the site. YADT only saves files. It neither opens nor installs them, and cannot tell whether they are safe.
+- On FAT32 cards, files over 4 GiB are split; `python3 yadt.py join <folder>` puts them together.
 
 ## YOLO Dump
 
@@ -154,10 +177,10 @@ The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/insta
 ```
 git clone --recursive https://github.com/porwao/YADT
 make -j4
-make -C tests pc progress yolo records browse nsd added sounds pictures
+make -C tests pc progress yolo records browse nsd added sounds pictures download
 ```
 
-The tests need zlib and OpenSSL.
+The tests need zlib, OpenSSL and Mbed TLS (`zlib1g-dev libssl-dev libmbedtls-dev`).
 
 `source/core` does not depend on the console, `source/console` asks it for data, `source/usb` drives its USB port, `source/ui` is the interface.
 
@@ -174,6 +197,7 @@ The tests need zlib and OpenSSL.
 - Kinnay's [descriptions of Nintendo's file formats](https://github.com/Kinnay/Nintendo-File-Formats/wiki), [vgmstream](https://github.com/vgmstream/vgmstream) and [libpulsar](https://github.com/p-sam/switch-libpulsar) by p-sam, for what is known about the sound formats
 - [Switch Toolbox](https://github.com/KillzXGaming/Switch-Toolbox) and [BntxLibrary](https://github.com/KillzXGaming/BntxLibrary) by KillzXGaming, [BNTX Extractor](https://github.com/aboood40091/BNTX-Extractor) by AboodXD, [tegra_swizzle](https://github.com/ScanMountGoat/tegra_swizzle) by ScanMountGoat and [Mesa](https://mesa3d.org), for what is known about the textures of the Switch and the Switch 2
 - [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai (MIT), android_astc_decomp from [Basis Universal](https://github.com/BinomialLLC/basis_universal) (Apache-2.0) and [stb_image](https://github.com/nothings/stb) by Sean Barrett (MIT), which unpack textures and pictures
+- [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) for encrypted downloads (used under the GPL), and Mozilla for its list of certificate authorities (MPL-2.0)
 - [All That Is Kept There](https://github.com/CriticalThinkingHorizon/AllThatIsKeptThereNX2) by Critical Thinking Horizon, for finding out how a Switch 2 gives out its error reports and play history, and the system partition. A good choice to look at them on the console itself.
 - KaiDump, for showing the ways to a game's files. YADT's code is written anew.
 

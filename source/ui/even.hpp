@@ -5,6 +5,16 @@
 
 namespace yadt::ui {
 
+/// borealis' animations write into the views that they move, and some go on after such a view is deleted. That would
+/// change memory which belongs to something else by then. So these two wait: `later` for the round of animations to be
+/// over, and `deleteLater` for all of them.
+void later(std::function<void()> run);
+void deleteLater(brls::View* view);
+/// Does what has waited. Belongs into the main loop.
+void runLater();
+/// The scroll bars would fade for longer than it takes to leave a page, so they stay as they are.
+void keepScrollBars();
+
 /// borealis fades the frame, the title and the content of a page each by itself, and some colors not
 /// at all, so that parts of a page were there before others. This fades the whole page as one.
 template <typename Page>
@@ -20,7 +30,8 @@ public:
     }
     void hide(std::function<void(void)> done, bool animated = true, brls::ViewAnimation animation = brls::ViewAnimation::FADE) override
     {
-        brls::View::hide(std::move(done), animated, animation);
+        // `done` deletes this page.
+        brls::View::hide([done = std::move(done), animated] { animated ? later(done) : done(); }, animated, animation);
         showing_ = false;
     }
     /// borealis calls this while the page before still fades out, and that would lose its button hints

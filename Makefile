@@ -22,7 +22,7 @@ DATA		:=	data
 INCLUDES	:=	source
 APP_TITLE	:=	YADT
 APP_AUTHOR	:=	Seight
-APP_VERSION	:=	0.7.0
+APP_VERSION	:=	0.8.0
 TARGET		:=	yadt
 
 ROMFS				:=	resources
@@ -55,7 +55,7 @@ CXXFLAGS	:= $(CFLAGS) -std=gnu++17 -fexceptions -Wno-reorder
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lz -lnx
+LIBS	:= -lmbedtls -lmbedx509 -lmbedcrypto -lz -lnx
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

@@ -59,13 +59,13 @@ Socket Socket::adopt(int file, const std::atomic<bool>* stop, int patience)
     return socket;
 }
 
-Socket Socket::connect(u32 address, u16 port, const std::atomic<bool>* stop, int seconds)
+Socket Socket::connect(u32 address, u16 port, const std::atomic<bool>* stop, int seconds, int buffer)
 {
     Socket socket(::socket(AF_INET, SOCK_STREAM, 0));
     if (!socket)
         throw Error("Cannot open a network connection");
     socket.setStop(stop, seconds);
-    socket.tune();
+    socket.tune(buffer);
     setBlocking(socket.file_, false);
     sockaddr_in to = {};
     to.sin_family = AF_INET;
@@ -84,12 +84,13 @@ Socket Socket::connect(u32 address, u16 port, const std::atomic<bool>* stop, int
     return socket;
 }
 
-void Socket::tune()
+void Socket::tune(int buffer)
 {
-    int one = 1, size = 0x40000;
+    int one = 1, size = UsualBuffer;
     setsockopt(file_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     setsockopt(file_, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
-    setsockopt(file_, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+    while (setsockopt(file_, SOL_SOCKET, SO_RCVBUF, &buffer, sizeof(buffer)) && buffer > UsualBuffer / 4)
+        buffer -= buffer / 4;
 }
 
 bool Socket::readable(int milliseconds)

@@ -2,6 +2,7 @@
 #include "http.hpp"
 
 #include "archive.hpp"
+#include "link.hpp"
 #include "log.hpp"
 
 #include <algorithm>
@@ -16,52 +17,6 @@ struct Status : Error {
     int status;
     Status(int status, const std::string& text) : Error(text), status(status) {}
 };
-
-std::string decode(const std::string& text)
-{
-    std::string out;
-    for (std::size_t i = 0; i < text.size(); i++) {
-        if (text[i] == '%' && i + 2 < text.size()) {
-            const Bytes byte = unhex(text.substr(i + 1, 2));
-            if (!byte.empty()) {
-                out += static_cast<char>(byte[0]);
-                i += 2;
-                continue;
-            }
-        }
-        out += text[i];
-    }
-    return out;
-}
-
-std::string encode(const std::string& text)
-{
-    std::string out;
-    for (const char c : text) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || std::strchr("-._~()", c))
-            out += c;
-        else {
-            char code[4];
-            std::snprintf(code, sizeof(code), "%%%02X", static_cast<u8>(c));
-            out += code;
-        }
-    }
-    return out;
-}
-
-std::string escapeHtml(const std::string& text)
-{
-    std::string out;
-    for (const char c : text)
-        out += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '&' ? "&amp;" : c == '"' ? "&quot;" : std::string(1, c);
-    return out;
-}
-
-std::string lower(std::string text)
-{
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
-    return text;
-}
 
 HttpRequest parse(const std::string& head)
 {
@@ -78,12 +33,12 @@ HttpRequest parse(const std::string& head)
             const std::size_t end = std::min(target.find('&', at), target.size());
             const std::string part = target.substr(at, end - at);
             const std::size_t equal = part.find('=');
-            request.query[decode(part.substr(0, equal))] = equal == std::string::npos ? "" : decode(part.substr(equal + 1));
+            request.query[percentDecode(part.substr(0, equal))] = equal == std::string::npos ? "" : percentDecode(part.substr(equal + 1));
             at = end + 1;
         }
         target.resize(mark);
     }
-    request.path = decode(target);
+    request.path = percentDecode(target);
     if (request.path.empty() || request.path[0] != '/')
         throw Status(400, "Bad request");
     for (std::size_t at = line + 2; at < head.size();) {
@@ -92,7 +47,7 @@ HttpRequest parse(const std::string& head)
             std::size_t start = colon + 1;
             while (start < end && head[start] == ' ')
                 start++;
-            request.headers[lower(head.substr(at, colon - at))] = head.substr(start, end - start);
+            request.headers[lowerCase(head.substr(at, colon - at))] = head.substr(start, end - start);
         }
         at = end + 2;
     }
@@ -147,7 +102,7 @@ std::string page(const NodePtr& folder, const std::string& base, const std::stri
     if (path != "/")
         html += "<tr><td><a href=\"../\">Back</a><td>";
     for (const auto& child : children) {
-        const std::string link = encode(child->name());
+        const std::string link = percentEncode(child->name());
         html += "<tr><td><a href=\"" + link + (child->isFolder() ? "/" : "") + "\">" + escapeHtml(child->name()) + "</a><td>";
         html += child->isFolder() ? "<a href=\"" + link + "/?tar\">Download as TAR</a>" : sizeText(child->size());
     }
@@ -165,6 +120,16 @@ x.onload=()=>state.textContent=x.status==200?"Received. Continue on the console.
 
 } // namespace
 
+std::string escapeHtml(const std::string& text)
+{
+    std::string out;
+    for (const char c : text)
+        out += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '&' ? "&amp;" : c == '"' ? "&quot;" : std::string(1, c);
+    return out;
+}
+
+std::string webPage(const std::string& content) { return Style + content; }
+
 std::string jsonText(const std::string& text)
 {
     std::string out = "\"";
@@ -181,11 +146,12 @@ std::string jsonText(const std::string& text)
     return out + "\"";
 }
 
-void HttpServer::start(u16 port, NodePtr root, const std::string& code, Api api, bool uploads)
+void HttpServer::start(u16 port, NodePtr root, const std::string& code, Api api, bool uploads, Front front)
 {
     root_ = std::move(root);
     code_ = code;
     api_ = std::move(api);
+    front_ = std::move(front);
     uploads_ = uploads;
     server_.start(port, 8, [this](Socket& socket) { serve(socket); });
 }
@@ -229,7 +195,7 @@ void HttpServer::answer(Socket& socket, HttpRequest& request, bool& keep)
     if (!code_.empty()) {
         base = "/" + code_;
         if (request.path == "/" && request.query.count("code"))
-            return sendText(socket, request, 302, "text/plain", "", "Location: /" + encode(request.query["code"]) + "/\r\n");
+            return sendText(socket, request, 302, "text/plain", "", "Location: /" + percentEncode(request.query["code"]) + "/\r\n");
         if (request.path != base && request.path.compare(0, base.size() + 1, base + "/")) {
             if (request.path != "/")
                 std::this_thread::sleep_for(std::chrono::seconds(1)); // Guessing takes too long.
@@ -261,6 +227,8 @@ void HttpServer::answer(Socket& socket, HttpRequest& request, bool& keep)
     }
     if (request.method == "PUT")
         throw Status(403, "This is read-only");
+    if (front_ && request.path == "/")
+        return sendText(socket, request, 200, "text/html; charset=utf-8", front_(base));
 
     NodePtr node;
     Nodes children;
@@ -293,7 +261,7 @@ void HttpServer::answer(Socket& socket, HttpRequest& request, bool& keep)
         return sendText(socket, request, 200, "application/json", json + "]}");
     }
     if (request.path.back() != '/')
-        return sendText(socket, request, 302, "text/plain", "", "Location: " + encode(node->name()) + "/\r\n");
+        return sendText(socket, request, 302, "text/plain", "", "Location: " + percentEncode(node->name()) + "/\r\n");
     sendText(socket, request, 200, "text/html; charset=utf-8", page(node, base, request.path, children, uploads_));
 }
 
@@ -301,7 +269,7 @@ void HttpServer::answerFile(Socket& socket, const HttpRequest& request, const No
 {
     u64 start = 0, end = file->size();
     int status = 200;
-    std::string more = "Accept-Ranges: bytes\r\nContent-Disposition: attachment; filename*=UTF-8''" + encode(file->name()) + "\r\n";
+    std::string more = "Accept-Ranges: bytes\r\nContent-Disposition: attachment; filename*=UTF-8''" + percentEncode(file->name()) + "\r\n";
     const auto range = request.headers.find("range");
     if (range != request.headers.end() && !range->second.compare(0, 6, "bytes=") && range->second.find(',') == std::string::npos) {
         const std::string text = range->second.substr(6);

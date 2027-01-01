@@ -9,6 +9,7 @@
 #include "app.hpp"
 #include "browse_page.hpp"
 #include "games_tab.hpp"
+#include "links_page.hpp"
 #include "yolo_tab.hpp"
 
 namespace yadt::ui {
@@ -40,7 +41,7 @@ brls::View* aboutText()
                        "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it.\n\nVersion " APP_VERSION ", developed by Seight"));
     list->addView(new brls::Header("Thanks to"));
     list->addView(text("borealis and the Locale Switcher (interface), cheeky-nands by ave (NAND), ShareBridge by Cristonimus (updates), OunceMTP (USB), "
-                       "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0, All That Is Kept There by Critical Thinking Horizon and ns2-fwftp by onijuiku (the Switch 2's services), Switch Toolbox and BntxLibrary by KillzXGaming, BNTX Extractor by AboodXD, tegra_swizzle by ScanMountGoat, bcdec, android_astc_decomp and stb_image (textures), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
+                       "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0, All That Is Kept There by Critical Thinking Horizon and ns2-fwftp by onijuiku (the Switch 2's services), Switch Toolbox and BntxLibrary by KillzXGaming, BNTX Extractor by AboodXD, tegra_swizzle by ScanMountGoat, bcdec, android_astc_decomp and stb_image (textures), Mbed TLS and Mozilla's certificate list (downloads), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
     return list;
 }
 
@@ -172,9 +173,20 @@ brls::View* systemTab()
     return list;
 }
 
-brls::View* updatesTab()
+brls::View* filesTab()
 {
     auto* list = new brls::List();
+    list->addView(new brls::Header("Downloads"));
+    list->addView(text("Files from the internet, straight to the SD card into " + downloadFolder() + ". This needs the link of the file itself, as YADT is no browser. "
+                       "It contacts only the servers that a link leads to."));
+    list->addView(action("Download links, and keep bookmarks", "Type a link, or choose one that you have kept. Bookmarks can be changed at any time.", openLinks));
+    list->addView(action("Look into the downloads", "What is there so far, with textures and sounds.", [] {
+        browse("Downloads", [](Job&) {
+            const auto folder = diskNode("Downloads", downloadFolder());
+            return folder ? folder : Node::folder("Downloads", Nodes());
+        });
+    }));
+    list->addView(new brls::Header("Saved updates"));
     list->addView(text(std::string("Saved updates can be installed again, for example after the console was reset. Put them into ") + console::Root
         + "/Updates, or send them from the PC while YADT shares.\n\nTo save an update, open the game and choose \"Encrypted, saves\"."));
     bool any = false;
@@ -297,7 +309,7 @@ MainFrame::MainFrame()
     // More than seven do not fit below each other.
     addTab("Games", gamesTab(titles));
     addTab("Firmware, NAND", systemTab());
-    addTab("Updates", updatesTab());
+    addTab("Downloads, updates", filesTab());
     addTab("Extras", extrasTab());
     addTab("YOLO Dump", yoloTab(titles));
     addTab("Connections", connectionsTab(titles));

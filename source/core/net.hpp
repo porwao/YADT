@@ -23,13 +23,15 @@ public:
     ~Socket() { close(); }
 
     /// `address` in network order, as the console's functions give it. Throws an Error.
-    static Socket connect(u32 address, u16 port, const std::atomic<bool>* stop, int seconds);
+    static Socket connect(u32 address, u16 port, const std::atomic<bool>* stop, int seconds, int buffer = UsualBuffer);
 
     explicit operator bool() const { return file_ >= 0; }
     void close();
     void setStop(const std::atomic<bool>* stop, int patience) { stop_ = stop; patience_ = patience; }
-    /// For transfers: large buffers, no delay.
-    void tune();
+    static constexpr int UsualBuffer = 0x40000;
+    /// For transfers: no delay, and large buffers. The one for receiving gets as large as the system allows, up to
+    /// `buffer`: a server far away sends only that much at a time before it waits for an answer.
+    void tune(int buffer = UsualBuffer);
     void send(const void* data, std::size_t size);
     void send(const std::string& text) { send(text.data(), text.size()); }
     /// Receives exactly `size` bytes.

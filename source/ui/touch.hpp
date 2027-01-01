@@ -12,6 +12,9 @@ struct Point {
 class Touchable {
 public:
     virtual ~Touchable() = default;
+    /// The first finger comes down, and the last one goes away.
+    virtual void touchBegins(Point) {}
+    virtual void touchEnds() {}
     /// Called in every round while there are fingers. `at`: where they are, in the middle between two. `moved`: how
     /// far they came since the last round. `zoom`: how much further apart they are than then, 1 for one finger.
     virtual void touched(Point at, Point moved, float zoom) = 0;

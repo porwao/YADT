@@ -1,0 +1,6 @@
+Mbed TLS, https://github.com/Mbed-TLS/mbedtls
+Copyright The Mbed TLS Contributors
+
+YADT links devkitPro's package of version 2.28 for encrypted downloads. It is not in this
+repository. Of its two licences, "Apache-2.0 OR GPL-2.0-or-later", YADT uses it under the second
+one, in the version 3 of the GPL that is in the file LICENSE.

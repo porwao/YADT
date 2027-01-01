@@ -1,0 +1,7 @@
+Mozilla's list of certificate authorities
+resources/certificates.pem is the list that Mozilla keeps for Firefox, unchanged, as the Python
+package certifi 2026.11.20 (https://github.com/certifi/python-certifi) hands it out. YADT uses it
+to tell whether a server is the one that a link names.
+
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of
+the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.

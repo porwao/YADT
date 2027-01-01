@@ -22,8 +22,10 @@ class HttpServer {
 public:
     /// Takes requests below "/api/". Returns the answer's text (JSON); throws an Error for a problem.
     using Api = std::function<std::string(const HttpRequest&, Socket&)>;
+    /// Makes the first page, in place of the list of files. `base` is what its addresses begin with.
+    using Front = std::function<std::string(const std::string& base)>;
     /// `code` empty: anybody may read. Otherwise addresses start with it.
-    void start(u16 port, NodePtr root, const std::string& code, Api api = nullptr, bool uploads = false);
+    void start(u16 port, NodePtr root, const std::string& code, Api api = nullptr, bool uploads = false, Front front = nullptr);
     void stop() { server_.stop(); }
     bool running() const { return server_.running(); }
     u16 port() const { return server_.port(); }
@@ -36,11 +38,16 @@ private:
     NodePtr root_;
     std::string code_;
     Api api_;
+    Front front_;
     bool uploads_ = false;
     Server server_;
 };
 
 /// `text` as a JSON string, with the quotes.
 std::string jsonText(const std::string& text);
+/// `text` for the inside of a web page.
+std::string escapeHtml(const std::string& text);
+/// A whole page in YADT's looks. `content` is HTML.
+std::string webPage(const std::string& content);
 
 } // namespace yadt

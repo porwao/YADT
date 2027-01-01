@@ -63,7 +63,9 @@ static brls::Dialog* dialogWith(const std::string& text)
             lines++;
             column = 0;
         }
-        column += end - at + 1;
+        if (end > at)
+            lines += (end - at - 1) / Width; // A word longer than that, such as a link.
+        column += (end - at) % Width + 1;
         if (end < text.size() && text[end] == '\n') {
             lines++;
             column = 0;
@@ -150,6 +152,9 @@ private:
                 details += ", file " + std::to_string(std::min(files + 1, filesTotal)) + " of " + std::to_string(filesTotal);
             if (progress_.secondsLeft() >= 0)
                 details += "\n" + speedText(progress_);
+        } else if (done) { // A download whose size the server does not tell.
+            progress_.update(clockTime(), { done, 0 }, {});
+            details += "\n" + sizeText(done) + " so far, " + sizeText(progress_.bytesPerSecond()) + "/s";
         }
         if (const auto problems = job_.problems().size())
             details += "\n" + std::to_string(problems) + (problems == 1 ? " problem so far" : " problems so far");

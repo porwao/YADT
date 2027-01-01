@@ -227,6 +227,8 @@ void handleTouch()
         speed = 0;
         if (pressed.own)
             tellOwner(*pressed.own, {});
+        if (pressed.own && !*reveal(Blocked()))
+            pressed.own->touchBegins(at);
     } else if (touch) {
         if (std::hypot(at.x - start.x, at.y - start.y) > Slack)
             dragging = true;
@@ -240,6 +242,8 @@ void handleTouch()
         }
         last = at;
     } else if (touching) {
+        if (pressed.own && samePage && findAt(start).own == pressed.own)
+            pressed.own->touchEnds();
         if (!dragging && !pressed.own && samePage && findAt(start) == pressed)
             tap(pressed);
         focus = brls::Application::getCurrentFocus();
