@@ -23,6 +23,7 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/ssl.h>
+#include <mbedtls/version.h>
 #include <mbedtls/x509_crt.h>
 #include <netdb.h>
 #include <sstream>
@@ -435,10 +436,10 @@ using Answer = std::function<void(const Visit&)>;
 
 class WebServer {
 public:
-    /// `identity`: who it claims to be, for https. `lastVersion`: the newest TLS it knows, 1.x.
-    WebServer(Answer answer, const Identity* identity = nullptr, int lastVersion = 2)
+    /// `identity`: who it claims to be, for https. `version`: the only TLS it knows, 1.x.
+    WebServer(Answer answer, const Identity* identity = nullptr, int version = 2)
     {
-        server_.start(0, 8, [this, answer, identity, lastVersion](Socket& socket) {
+        server_.start(0, 8, [this, answer, identity, version](Socket& socket) {
             visits++;
             if (!identity) {
                 serve(answer, [&socket](void* data, std::size_t size) { return socket.receiveSome(data, size); }, [&socket](const std::string& text) { socket.send(text); });
@@ -455,8 +456,8 @@ public:
             mbedtls_ctr_drbg_seed(&numbers, mbedtls_entropy_func, &entropy, nullptr, 0);
             mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
             mbedtls_ssl_conf_rng(&config, mbedtls_ctr_drbg_random, &numbers);
-            mbedtls_ssl_conf_min_version(&config, 3, 1);
-            mbedtls_ssl_conf_max_version(&config, 3, lastVersion + 1);
+            mbedtls_ssl_conf_min_version(&config, 3, version + 1);
+            mbedtls_ssl_conf_max_version(&config, 3, version + 1);
             mbedtls_ssl_conf_own_cert(&config, const_cast<mbedtls_x509_crt*>(&identity->certificate), const_cast<mbedtls_pk_context*>(&identity->key));
             mbedtls_ssl_setup(&ssl, &config);
             mbedtls_ssl_set_bio(&ssl, &socket,
@@ -782,8 +783,10 @@ static void encryption()
     CHECK(refused(early, "not valid yet"));
     CHECK(refused(unknown, "vouches"));
     CHECK(refused(self, "vouches"));
-    const WebServer ancient(answer, &good, 1); // Only up to TLS 1.1.
+#if MBEDTLS_VERSION_MAJOR == 2 // Newer ones cannot play a server as old as that.
+    const WebServer ancient(answer, &good, 1);
     CHECK(has(errorOf([&] { get(ancient); }), "no encryption in common"));
+#endif
     DownloadOptions hasty = options("tls");
     hasty.patience = 1;
     CHECK(has(errorOf([&] { download(plain.at("/").replace(0, 4, "https"), hasty, job); }), "test.example"));

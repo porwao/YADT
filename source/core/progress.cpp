@@ -48,6 +48,8 @@ void Progress::update(double now, Work done, Work total)
     const double bytes = done.bytes - before_.bytes, files = done.files - before_.files;
     since_ = now;
     before_ = done;
+    if (all > 0 && !bytes && !files && !bytesPerSecond_ && !filesPerSecond_)
+        return; // Nothing came yet, so there is no speed to tell anything from.
     learn(seconds, bytes, files);
 
     const double share = bytesPerSecond_ || filesPerSecond_ ? 0.3 : 1;

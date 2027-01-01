@@ -95,6 +95,13 @@ int main()
     empty.update(5, {}, {});
     expect(empty.part() == 0 && empty.secondsLeft() == 0, "empty", "time left", empty.secondsLeft(), 0);
 
+    yadt::Progress late; // The first bytes take a while.
+    for (int second = 0; second < 30; second++)
+        late.update(second, { 0, 0 }, { 80000000, 1 });
+    expect(late.secondsLeft() < 0, "late", "time left not known yet", late.secondsLeft(), -1);
+    late.update(30, { 8000000, 0 }, { 80000000, 1 });
+    expect(late.secondsLeft() > 1, "late", "time left", late.secondsLeft(), 2);
+
     std::printf(failed ? "%d failed\n" : "all good\n", failed);
     return failed ? 1 : 0;
 }
