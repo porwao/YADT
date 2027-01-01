@@ -23,10 +23,15 @@ private:
     std::function<void()> update_;
 };
 
-class Bar;
+class Bar : public brls::View {
+public:
+    Bar() { setHeight(14); }
+    float part = 0; ///< 0 to 1; below 0: not shown.
+    void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
+};
 
 /// A page of text with a progress bar, for something that runs.
-class ProgressPage : public Even<brls::AppletFrame> {
+class ProgressPage : public Page {
 public:
     explicit ProgressPage(const std::string& title);
     ~ProgressPage() override;

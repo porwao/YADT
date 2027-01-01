@@ -55,6 +55,24 @@ private:
     bool showing_ = false, waiting_ = false, reset_ = false;
 };
 
+/// A page with YADT's icon. If nothing on it can have the focus, it has that itself. Otherwise, when another page
+/// on top of it closes, borealis would give the focus to a row of a page further below.
+class Page : public Even<brls::AppletFrame> {
+public:
+    Page() : Even(true, true) { setIcon("romfs:/gui_icon.png"); }
+    brls::View* getDefaultFocus() override
+    {
+        brls::View* inside = brls::AppletFrame::getDefaultFocus();
+        return inside ? inside : this;
+    }
+    void onFocusGained() override // Without the frame that a row gets.
+    {
+        focused = true;
+        focusEvent.fire(this);
+    }
+    void playClickAnimation() override {}
+};
+
 /// Shows a page in a window over what is there now. Looks like borealis' PopupFrame.
 void openWindow(brls::AppletFrame* page, const std::string& title, const std::string& left, const std::string& right);
 

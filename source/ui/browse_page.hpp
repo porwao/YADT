@@ -8,8 +8,8 @@
 
 namespace yadt::ui {
 
-/// Shows the folder that `make` returns, to look around in it and to save single files or folders
-/// to the SD card. `make` runs in a thread of its own; what is missing is in the job's problems.
+/// Shows the folder that `make` returns, to look around in it, to see or hear what is in its files, and to
+/// save single files or folders to the SD card. `make` runs in a thread of its own; what is missing is in the job's problems.
 void browse(const std::string& title, std::function<NodePtr(Job&)> make);
 
 } // namespace yadt::ui

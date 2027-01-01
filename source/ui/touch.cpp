@@ -34,16 +34,13 @@ using ScrollTo = void (brls::ScrollView::*)(bool, float);
 REVEAL(StartScrolling, ScrollTo, &brls::ScrollView::startScrolling);
 #undef REVEAL
 
-struct Point {
-    float x = 0, y = 0;
-};
-
 /// What is under a finger.
 struct Found {
     brls::View* target = nullptr; ///< What can have the focus.
     brls::ScrollView* scroll = nullptr;
+    Touchable* own = nullptr; ///< What takes the finger itself.
     int button = -1; ///< Of the hint at the bottom of the screen.
-    bool operator==(const Found& other) const { return target == other.target && scroll == other.scroll && button == other.button; }
+    bool operator==(const Found& other) const { return target == other.target && scroll == other.scroll && own == other.own && button == other.button; }
 };
 
 bool holds(brls::View* view, Point at)
@@ -103,8 +100,12 @@ void find(brls::View* view, Point at, Found& found)
             return; // What is scrolled out of it cannot be touched.
         found.scroll = scroll;
     }
-    if (view->getDefaultFocus() == view && holds(view, at))
-        found.target = view;
+    if (holds(view, at)) {
+        if (view->getDefaultFocus() == view && !dynamic_cast<brls::AppletFrame*>(view))
+            found.target = view;
+        if (auto* own = dynamic_cast<Touchable*>(view))
+            found.own = own;
+    }
     for (auto* child : viewsIn(view))
         find(child, at, found);
 }
@@ -152,26 +153,54 @@ void tap(const Found& found)
         brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
 }
 
-/// Where a finger is, in the units of the interface.
-bool readTouch(Point& at)
+/// Where the fingers are.
+std::vector<Point> readTouch()
 {
     static float width = 1280, height = 720; // What the system reports for apps, on any screen so far.
     static bool logged = false;
     HidTouchScreenState state = {};
     if (!hidGetTouchScreenStates(&state, 1) || state.count < 1)
-        return false;
-    const float x = state.touches[0].x, y = state.touches[0].y;
-    if (x > width || y > height) {
-        width = 1920;
-        height = 1080;
-        logged = false;
+        return {};
+    std::vector<Point> fingers;
+    for (int i = 0; i < state.count && i < 2; i++) {
+        fingers.push_back({ static_cast<float>(state.touches[i].x), static_cast<float>(state.touches[i].y) });
+        if (fingers.back().x > width || fingers.back().y > height) {
+            width = 1920;
+            height = 1080;
+            logged = false;
+        }
     }
+    const float x = fingers[0].x, y = fingers[0].y;
     if (!logged)
         logLine("Touch at " + std::to_string(static_cast<int>(x)) + ", " + std::to_string(static_cast<int>(y)) + " of " + std::to_string(static_cast<int>(width)));
     logged = true;
-    at.x = x * brls::Application::contentWidth / width;
-    at.y = y * brls::Application::contentHeight / height;
-    return true;
+    for (auto& finger : fingers) {
+        finger.x *= brls::Application::contentWidth / width;
+        finger.y *= brls::Application::contentHeight / height;
+    }
+    return fingers;
+}
+
+/// What the fingers did since the last round, for a view that wants to know.
+void tellOwner(Touchable& owner, const std::vector<Point>& fingers)
+{
+    static std::size_t count = 0;
+    static Point middle;
+    static float apart = 0;
+    if (fingers.empty()) { // A new touch.
+        count = 0;
+        return;
+    }
+    const Point& a = fingers.front();
+    const Point& b = fingers.back();
+    const Point now = { (a.x + b.x) / 2, (a.y + b.y) / 2 };
+    const float distance = std::max(std::hypot(a.x - b.x, a.y - b.y), 20.0f);
+    // A finger more or less puts the middle elsewhere, without anything having moved.
+    const bool same = count == fingers.size();
+    owner.touched(now, same ? Point { now.x - middle.x, now.y - middle.y } : Point(), same && fingers.size() > 1 ? distance / apart : 1);
+    count = fingers.size();
+    middle = now;
+    apart = distance;
 }
 
 } // namespace
@@ -186,8 +215,9 @@ void handleTouch()
     static brls::View* focus = nullptr;
     static float speed = 0;
 
-    Point at;
-    const bool touch = readTouch(at);
+    const std::vector<Point> fingers = readTouch();
+    const bool touch = !fingers.empty();
+    const Point at = touch ? fingers[0] : Point();
     const bool samePage = page && page == topView();
     if (touch && !touching) {
         start = last = at;
@@ -195,10 +225,14 @@ void handleTouch()
         pressed = findAt(at);
         dragging = false;
         speed = 0;
+        if (pressed.own)
+            tellOwner(*pressed.own, {});
     } else if (touch) {
         if (std::hypot(at.x - start.x, at.y - start.y) > Slack)
             dragging = true;
         // Asks each time whether the list is still there, as buttons work at the same time.
+        if (pressed.own && samePage && findAt(start).own == pressed.own)
+            tellOwner(*pressed.own, fingers);
         if (dragging && samePage && pressed.scroll && findAt(start).scroll == pressed.scroll) {
             const float distance = last.y - at.y;
             scrollBy(pressed.scroll, distance);
@@ -206,7 +240,7 @@ void handleTouch()
         }
         last = at;
     } else if (touching) {
-        if (!dragging && samePage && findAt(start) == pressed)
+        if (!dragging && !pressed.own && samePage && findAt(start) == pressed)
             tap(pressed);
         focus = brls::Application::getCurrentFocus();
         if (!dragging)

@@ -2,7 +2,7 @@
 
 A dumper for the Nintendo Switch 2, as homebrew for [kaiHEN](https://github.com/ouncebrew/kaihen) and OkaiHEN: games, updates, DLC, firmware, NAND, saves and more, to the SD card, over USB, or over WiFi and LAN.
 
-> **This is a prototype.** On a console, the interface, the file browser, "System data, decrypted" and "System save data" are known to work so far, and an NSD of Celeste came out the same as nsd-dump's. Not yet tried on one: reading games other than the running one and the NAND as files (new in 0.5.0), the data of system programs, the system sounds, and dumps as TAR (new in 0.6.0), and the code signatures in an NSD (new in 0.6.1). Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
+> **This is a prototype.** On a console, the interface, the file browser, "System data, decrypted" and "System save data" are known to work so far, and an NSD of Celeste came out the same as nsd-dump's. Not yet tried on one: reading games other than the running one and the NAND as files (new in 0.5.0), the data of system programs, the system sounds, and dumps as TAR (new in 0.6.0), the code signatures in an NSD (new in 0.6.1), and the [viewer for textures and sounds](#looking-into-files) (new in 0.7.0). Saves that the system is using at that moment (2002-0007) are left out; "Play history" and "Error reports" ask the system for what is in two of them. The network, the USB protocol, `yadt.py`, YOLO Dump and the interface are tested on a PC, with a made-up console behind them. If something fails, the message on the screen and `sdmc:/yadt/yadt.log` say what. Every start of YADT begins a new log, so copy it before.
 
 > **Do not use version 0.1.0.** Saving or sharing the firmware with it can take all connections of the system's content service. The HOME Menu then waits for ever, and only a restart helps. Since 0.2.0, YADT shares one connection for each storage.
 
@@ -15,7 +15,7 @@ Only dump what you own, and do not share it.
 | **Games** | Switch 1 and Switch 2, digital and cartridge: exefs, romfs, NACP, icons, logo, manual | Decrypted, as folders, as TAR, or with `romfs.bin` |
 | | Base game, with or without the update, with or without DLC | You choose which program of a collection or a Switch 2 Edition |
 | | NSD: the whole game in one compressed file | [Always complete](#nsd), by Ben216k |
-| | Single files or folders of a game | "Pick single files" in the window of a game shows what is inside. Goes to `sdmc:/yadt/Files` |
+| | Single files or folders of a game | "Look into the game" [shows what is inside](#looking-into-files). Goes to `sdmc:/yadt/Files` |
 | | NUP | [Not recommended](#nup) |
 | **Encrypted** | The installed update as NSP | The console's own system hands it out, as in ShareBridge |
 | | Game, update and DLC as NSP or NCA | Experimental: whether a Switch 2 allows this is unknown |
@@ -33,6 +33,7 @@ And it can **install a saved update** again. The console's own system does that,
 
 ## What it never does
 
+- It does not change a game's files. The viewer shows them, and has no way to edit anything.
 - YADT does not write to the NAND, to the console's database of titles, or to any game. An update that you install yourself is the only change, and the system makes it.
 - It has no keys inside.
 - It dumps only what you pick.
@@ -86,6 +87,22 @@ A part that cannot be read or does not fit is left out, and the next one follows
 
 Games come decrypted and encrypted, and the one that YADT was started through once more without its update. The same data in other packings (NUP, `romfs.bin`) is left out. The size is an estimate: how large a game is decrypted shows only while dumping it.
 
+## Looking into files
+
+"Look into the game", "Look into the firmware" and "Look into the NAND" show what is inside, folder by folder, on the console itself. A opens a folder or a file, and X saves it to the SD card. YADT knows a file by its content, not by its name, and can show:
+
+- **Textures**, in BNTX files and inside models, effects and fonts (BFRES and others). L and R go to the next one, ZL and ZR or two fingers zoom, the sticks or one finger move, and Y shows the colors without transparency or one by one. X saves a PNG, and "Save all of them as PNG" every texture of a file.
+- **Pictures**: PNG, JPEG, BMP and GIF.
+- **Sounds**: WAV, BFWAV, BWAV and BFSTM. Left and right jump five seconds, L and R play the next one. X saves a WAV.
+- **Archives** open like folders: SARC (also SZS, ARC and PACK), sound archives, and everything packed with Yaz0 or Zstandard, also with the dictionaries of newer Zelda games.
+
+What to know about it:
+
+- **New and not tried with a real game yet.** The textures of Switch 1 games are in an order that is well known. The one of Switch 2 games is after what Mesa knows about newer graphics chips, and was only tested with textures made for that. If a texture looks scrambled, please open an issue with the name of the game and the file, and with `sdmc:/yadt/yadt.log`, but without the file itself: it belongs to the game's makers.
+- It shows **no models yet**, only their textures. Those are next, then animations and texts.
+- It knows the formats of Nintendo's own games. Most other games are made with Unity, Unreal or an engine of their own, which pack their files in other ways. Those can be saved, but not shown.
+- Textures with more than 4096 pixels on a side look a little coarser on the screen. Saved, they have all of their pixels.
+
 ## System sounds
 
 YADT looks through the data of all programs and data titles of the firmware, and saves every sound that it finds as a WAV file, in a folder for each app. Next to them, in `Original files`, are the unchanged archives. `Overview.txt` lists what was found where, and in which format.
@@ -137,7 +154,7 @@ The app needs devkitA64, libounce and the Switch 2 graphics libraries. `ci/insta
 ```
 git clone --recursive https://github.com/porwao/YADT
 make -j4
-make -C tests pc progress yolo records browse nsd added sounds
+make -C tests pc progress yolo records browse nsd added sounds pictures
 ```
 
 The tests need zlib and OpenSSL.
@@ -155,7 +172,9 @@ The tests need zlib and OpenSSL.
 - [tegra_slopemu](https://github.com/Malev0/tegra_slopemu) and Ozone by Malev0, for what they found out about the Switch 2's system services, such as its new cartridge commands, and to Malev0 for the list of the system's apps that have sounds
 - [ns2-fwftp](https://github.com/onijuiku-rgb/NS2-FWFTP) by onijuiku, for showing how the data of system programs opens on 23.0.1 (MIT)
 - Kinnay's [descriptions of Nintendo's file formats](https://github.com/Kinnay/Nintendo-File-Formats/wiki), [vgmstream](https://github.com/vgmstream/vgmstream) and [libpulsar](https://github.com/p-sam/switch-libpulsar) by p-sam, for what is known about the sound formats
+- [Switch Toolbox](https://github.com/KillzXGaming/Switch-Toolbox) and [BntxLibrary](https://github.com/KillzXGaming/BntxLibrary) by KillzXGaming, [BNTX Extractor](https://github.com/aboood40091/BNTX-Extractor) by AboodXD, [tegra_swizzle](https://github.com/ScanMountGoat/tegra_swizzle) by ScanMountGoat and [Mesa](https://mesa3d.org), for what is known about the textures of the Switch and the Switch 2
+- [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai (MIT), android_astc_decomp from [Basis Universal](https://github.com/BinomialLLC/basis_universal) (Apache-2.0) and [stb_image](https://github.com/nothings/stb) by Sean Barrett (MIT), which unpack textures and pictures
 - [All That Is Kept There](https://github.com/CriticalThinkingHorizon/AllThatIsKeptThereNX2) by Critical Thinking Horizon, for finding out how a Switch 2 gives out its error reports and play history, and the system partition. A good choice to look at them on the console itself.
 - KaiDump, for showing the ways to a game's files. YADT's code is written anew.
 
-Their licences are in `licenses/`. YADT is under the [GPL-3.0](LICENSE).
+Their licences are in `licenses/` and `lib/`. YADT is under the [GPL-3.0](LICENSE).

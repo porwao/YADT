@@ -282,7 +282,7 @@ brls::View* startTab(const PlanPtr& plan)
     list->addView(action("Save to the SD card", std::string("Goes to ") + console::Root + "/Games.", ready([plan] { start(plan, false, false); })));
     list->addView(action("Send over USB", "The PC sees the dump like files on a phone.", ready([plan] { start(plan, true, false); })));
     list->addView(action("Send over WiFi or LAN", "For a browser, an FTP program or yadt.py.", ready([plan] { start(plan, false, true); })));
-    list->addView(action("Pick single files", "Look into the game and save only one file or folder to the SD card.", ready([plan] {
+    list->addView(action("Look into the game", "Folder by folder: see its textures, hear its sounds, and save single files.", ready([plan] {
         unlessModded(*plan, [plan] {
             Plan folders = *plan;
             folders.format = Format::Folders;

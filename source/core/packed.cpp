@@ -18,12 +18,17 @@ namespace {
 
 constexpr u32 ZstdMagic = 0xfd2fb528;
 
-Bytes unpackZstd(const Bytes& in, u64 wanted, u64 limit)
+Bytes unpackZstd(const Bytes& in, u64 wanted, u64 limit, const Bytes& dictionary)
 {
     const std::unique_ptr<ZSTD_DCtx, size_t (*)(ZSTD_DCtx*)> context(ZSTD_createDCtx(), ZSTD_freeDCtx);
     if (!context)
         throw Error("Out of memory");
+    if (!dictionary.empty() && ZSTD_isError(ZSTD_DCtx_loadDictionary(context.get(), dictionary.data(), dictionary.size())))
+        throw Error("Cannot unpack it: the dictionary of its game is damaged");
     Bytes out;
+    const u64 whole = ZSTD_getFrameContentSize(in.data(), in.size());
+    if (whole <= limit) // Else it is unknown, or too large anyway.
+        out.reserve(std::min(whole, wanted));
     ZSTD_inBuffer input = { in.data(), in.size(), 0 };
     while (out.size() < wanted) {
         const std::size_t before = out.size();
@@ -78,7 +83,9 @@ bool isPacked(const Bytes& start)
     return start.size() >= 16 && (getLe<u32>(start.data()) == ZstdMagic || !std::memcmp(start.data(), "Yaz0", 4));
 }
 
-Bytes unpack(const NodePtr& file, u64 limit, u64 onlyStart)
+u32 dictionaryFor(const Bytes& start) { return ZSTD_getDictID_fromFrame(start.data(), start.size()); }
+
+Bytes unpack(const NodePtr& file, u64 limit, u64 onlyStart, const Bytes& dictionary)
 {
     if (file->size() > limit)
         throw Error("It is too large");
@@ -86,7 +93,7 @@ Bytes unpack(const NodePtr& file, u64 limit, u64 onlyStart)
     if (!isPacked(in))
         throw Error("It is not packed");
     if (getLe<u32>(in.data()) == ZstdMagic)
-        return unpackZstd(in, std::min(onlyStart, limit + 1), limit);
+        return unpackZstd(in, std::min(onlyStart, limit + 1), limit, dictionary);
     const u64 size = in[4] << 24 | in[5] << 16 | in[6] << 8 | in[7];
     if (size > limit)
         throw Error("It is too large");

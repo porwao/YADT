@@ -5,30 +5,24 @@
 
 namespace yadt::ui {
 
-class Bar : public brls::View {
-public:
-    Bar() { setHeight(14); }
-    float part = 0; ///< 0 to 1; below 0: not shown.
-    void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
-    {
-        if (part < 0)
-            return;
-        const auto box = [&](float length, NVGcolor color) {
-            nvgBeginPath(vg);
-            nvgFillColor(vg, a(color));
-            nvgRoundedRect(vg, x, y, length, height, height / 2.0f);
-            nvgFill(vg);
-        };
-        box(width, ctx->theme->separatorColor);
-        if (part > 0)
-            box(std::max<float>(height, width * std::min(part, 1.0f)), ctx->theme->listItemValueColor);
-    }
-};
+void Bar::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx)
+{
+    if (part < 0)
+        return;
+    const auto box = [&](float length, NVGcolor color) {
+        nvgBeginPath(vg);
+        nvgFillColor(vg, a(color));
+        nvgRoundedRect(vg, x, y, length, height, height / 2.0f);
+        nvgFill(vg);
+    };
+    box(width, ctx->theme->separatorColor);
+    if (part > 0)
+        box(std::max<float>(height, width * std::min(part, 1.0f)), ctx->theme->listItemValueColor);
+}
 
-ProgressPage::ProgressPage(const std::string& title) : Even(true, true)
+ProgressPage::ProgressPage(const std::string& title)
 {
     setTitle(title);
-    setIcon("romfs:/gui_icon.png");
     auto* list = new brls::List();
     headline_ = new brls::Label(brls::LabelStyle::REGULAR, "Starting", true);
     bar_ = new Bar();

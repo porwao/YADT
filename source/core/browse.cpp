@@ -5,9 +5,20 @@
 
 namespace yadt {
 
+static char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
+
+/// In small letters, and with what it is packed with: ".bntx.zs".
+static std::string endingOf(const std::string& name)
+{
+    std::string ending = name.substr(std::min(name.rfind('.'), name.size()));
+    std::transform(ending.begin(), ending.end(), ending.begin(), lower);
+    if (ending == ".zs" || ending == ".zst" || ending == ".zstd")
+        return endingOf(name.substr(0, name.size() - ending.size())) + ending;
+    return ending;
+}
+
 Nodes inOrder(Nodes nodes)
 {
-    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
     std::stable_sort(nodes.begin(), nodes.end(), [&](const NodePtr& a, const NodePtr& b) {
         if (a->isFolder() != b->isFolder())
             return a->isFolder();
@@ -28,6 +39,15 @@ std::vector<std::pair<std::size_t, std::size_t>> groupsOf(std::size_t count)
     for (std::size_t first = 0; first < count; first += size)
         groups.emplace_back(first, std::min(first + size, count));
     return groups;
+}
+
+std::optional<std::size_t> neighbour(const Nodes& nodes, std::size_t index, bool forward)
+{
+    const std::string ending = endingOf(nodes.at(index)->name());
+    for (std::size_t i = index; forward ? ++i < nodes.size() : i-- > 0;)
+        if (!nodes[i]->isFolder() && endingOf(nodes[i]->name()) == ending)
+            return i;
+    return std::nullopt;
 }
 
 std::string folderForPicked(const std::vector<std::string>& path)

@@ -22,7 +22,7 @@ DATA		:=	data
 INCLUDES	:=	source
 APP_TITLE	:=	YADT
 APP_AUTHOR	:=	Seight
-APP_VERSION	:=	0.6.1
+APP_VERSION	:=	0.7.0
 TARGET		:=	yadt
 
 ROMFS				:=	resources

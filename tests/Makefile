@@ -1,18 +1,19 @@
 # Tests that run on a PC (Linux): make -C tests -j4
 CXX      ?= g++
-CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined
+# The console's letters have no sign either.
+CXXFLAGS := -std=c++17 -funsigned-char -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LIBS     := -lz -lcrypto -lpthread
 NSD      := ../lib/nsd
 PYTHON   ?= python3
 WORK     ?= build
 CORE     := $(patsubst ../source/core/%.cpp,build/%.o,$(wildcard ../source/core/*.cpp))
-HEADERS  := $(wildcard ../source/core/*.hpp) ../source/usb/transport.h sample.hpp
+HEADERS  := $(wildcard ../source/core/*.hpp) ../source/usb/transport.h sample.hpp packing.hpp
 CXXFLAGS += -I$(NSD)/third_party/zstd
 # NSD's library, with the Zstandard that comes with it: every writer has to use the same version.
 CORE     += $(patsubst $(NSD)/lib/%.c,build/nsd/%.o,$(wildcard $(NSD)/lib/*.c)) \
             $(patsubst $(NSD)/third_party/zstd/%.c,build/nsd/zstd/%.o,$(wildcard $(NSD)/third_party/zstd/*/*.c))
 
-all: core files build/serve pc progress yolo records browse nsd added sounds
+all: core files build/serve pc progress yolo records browse nsd added sounds pictures
 
 build/nsd/zstd/%.o: $(NSD)/third_party/zstd/%.c
 	@mkdir -p $(@D)
@@ -70,7 +71,12 @@ build/sounds_test: build/sounds_test.o build/host_transport.o $(CORE)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
 sounds: build/sounds_test
 	./build/sounds_test $(WORK)/sounds
+build/pictures_test: build/pictures_test.o build/host_transport.o $(CORE)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LIBS)
+pictures: build/pictures_test
+	rm -rf $(WORK)/pictures
+	./build/pictures_test $(WORK)/pictures
 
 clean:
 	rm -rf build
-.PHONY: all core files pc progress yolo records browse nsd added sounds clean
+.PHONY: all core files pc progress yolo records browse nsd added sounds pictures clean

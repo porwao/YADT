@@ -40,7 +40,7 @@ brls::View* aboutText()
                        "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it.\n\nVersion " APP_VERSION ", developed by Seight"));
     list->addView(new brls::Header("Thanks to"));
     list->addView(text("borealis and the Locale Switcher (interface), cheeky-nands by ave (NAND), ShareBridge by Cristonimus (updates), OunceMTP (USB), "
-                       "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0, All That Is Kept There by Critical Thinking Horizon and ns2-fwftp by onijuiku (the Switch 2's services), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
+                       "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0, All That Is Kept There by Critical Thinking Horizon and ns2-fwftp by onijuiku (the Switch 2's services), Switch Toolbox and BntxLibrary by KillzXGaming, BNTX Extractor by AboodXD, tegra_swizzle by ScanMountGoat, bcdec, android_astc_decomp and stb_image (textures), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));
     return list;
 }
 
@@ -74,7 +74,7 @@ void addFirmware(brls::List* list)
     list->addView(action("Save the system sounds as WAV", "All sounds of the HOME Menu, the settings and the system's other apps, with their names.", [] {
         saveToCard("Save the system sounds", "Firmware", console::systemSounds);
     }));
-    list->addView(action("Look into the firmware", "Folder by folder, to save single files or folders.", [] {
+    list->addView(action("Look into the firmware", "Folder by folder: see textures, hear sounds, and save single files.", [] {
         browse("Firmware", [](Job&) { return Node::folder("Firmware", Nodes { console::systemDataFolder(), console::systemProgramsFolder() }); });
     }));
     list->addView(action("Send the firmware over USB, WiFi or LAN", "All of the above, without the SD card.", [] {
@@ -136,7 +136,7 @@ void addNand(brls::List* list)
     list->addView(new brls::Header("NAND, decrypted"));
     list->addView(text("The console's internal storage as files, decrypted by the console itself. What the console is using at the moment, such as open system saves, "
                        "stays locked. Installed games and the firmware's files are in there too, and those have an encryption of their own."));
-    list->addView(action("Look into the NAND", "Folder by folder, read-only, to save single files or folders.", [] {
+    list->addView(action("Look into the NAND", "Folder by folder, read-only, to save single files.", [] {
         askFirst(NandWarning, [] { browse("NAND", [](Job& job) { return console::nandFiles(job); }); });
     }));
     list->addView(saveFiles("Save all of it as files", "Every partition below, each in a folder of its own. Can be as large as all installed games."));
@@ -267,9 +267,8 @@ brls::View* settingsTab()
     add("Code for the network", &Settings::code, "Only who has the code on the console's screen can connect. The NAND scripts of cheeky-nands know no code, so they need this off. Do that in your own network only.");
     add("Take updates from the PC", &Settings::receive, "While YADT shares, the PC can send update files. Each one is installed only after you confirm it here.");
     list->addView(action("About YADT", "What it is and whom it owes thanks to.", [] {
-        auto* page = new Even<brls::AppletFrame>(true, true);
+        auto* page = new Page();
         page->setTitle("About YADT");
-        page->setIcon("romfs:/gui_icon.png");
         page->setFooterText("v" APP_VERSION);
         page->setContentView(aboutText());
         page->registerAction("Back", brls::Key::B, [] {

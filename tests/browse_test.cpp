@@ -121,12 +121,27 @@ static void saving(const std::string& card)
     removeAll(card);
 }
 
+static void neighbours()
+{
+    Nodes files { Node::folder("x.bntx", Nodes()) };
+    for (const char* name : { "a.bntx.zs", "b.bntx", "C.BNTX", "d", "e.bntx.zs", "f.zs", "g.bntx", "h" })
+        files.push_back(Node::text(name, ""));
+    const auto next = [&](std::size_t from, bool forward) {
+        const auto found = neighbour(files, from, forward);
+        return found ? static_cast<int>(*found) : -1;
+    };
+    CHECK(next(1, true) == 5 && next(5, true) == -1 && next(5, false) == 1 && next(1, false) == -1);
+    CHECK(next(2, true) == 3 && next(3, true) == 7 && next(7, true) == -1 && next(7, false) == 3 && next(2, false) == -1);
+    CHECK(next(4, true) == 8 && next(8, false) == 4 && next(6, true) == -1 && next(6, false) == -1);
+}
+
 int main(int count, char** arguments)
 {
     if (count != 2)
         return 2;
     order();
     groups();
+    neighbours();
     saving(arguments[1]);
     std::printf("%s\n", failed ? "Some checks failed" : "Browse: all good");
     return failed != 0;
