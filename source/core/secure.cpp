@@ -176,7 +176,9 @@ SecureSocket::SecureSocket(Socket given, const std::string& host, const Trust& t
     need(mbedtls_ctr_drbg_seed(&in.numbers, startNumbers, nullptr, reinterpret_cast<const unsigned char*>(&time), sizeof(time)));
     need(mbedtls_ssl_config_defaults(&in.config, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT));
     mbedtls_ssl_conf_rng(&in.config, mbedtls_ctr_drbg_random, &in.numbers);
-    mbedtls_ssl_conf_min_version(&in.config, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3); // TLS 1.2.
+    // TLS 1.2. The console's Mbed TLS knows nothing newer, and newer ones need more set up for that.
+    mbedtls_ssl_conf_min_version(&in.config, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
+    mbedtls_ssl_conf_max_version(&in.config, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
     mbedtls_ssl_conf_ciphersuites(&in.config, Ciphers);
     mbedtls_ssl_conf_authmode(&in.config, MBEDTLS_SSL_VERIFY_REQUIRED);
     mbedtls_ssl_conf_ca_chain(&in.config, &trust.inside_->certificates, nullptr);
