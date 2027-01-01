@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "connection.hpp"
 
-#include "../core/common.hpp"
 #include "../core/log.hpp"
 
 #include <cstring>
@@ -76,16 +75,20 @@ OpenedData openDataTitle(u64 id, NcmStorageId place, const std::string& what)
     return openWith<OpenedData>(202, in, what);
 }
 
-OpenedFiles openProgram(u64 id, NcmStorageId place, u8 attributes, const std::string& what)
+OpenedFiles openProgram(u64 id, NcmStorageId place, u8 attributes, const std::string& what, Bytes* codeInfo)
 {
     if (smGetServiceOverride(smEncodeName("fsp-ldr")) == INVALID_HANDLE)
         throw Error("The program files (exefs) need the loader's service, which this start of YADT did not get from kaiHEN");
     check(fsldrInitialize(), "Cannot open the loader's service");
     // The files live in this connection, so it has to stay open for as long as they are in use.
     std::shared_ptr<void> loader(nullptr, [](void*) { fsldrExit(); });
-    FsCodeInfo info;
+    FsCodeInfo info = {};
     FsFileSystem fs = {};
     check(fsldrOpenCodeFileSystem(&info, id, place, "", static_cast<FsContentAttributes>(attributes), &fs), what);
+    if (codeInfo) {
+        codeInfo->resize(sizeof(info));
+        std::memcpy(codeInfo->data(), &info, sizeof(info));
+    }
     return OpenedFiles(fs, std::move(loader));
 }
 

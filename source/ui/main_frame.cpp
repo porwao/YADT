@@ -37,7 +37,7 @@ brls::View* aboutText()
     name->setHorizontalAlign(NVG_ALIGN_CENTER);
     list->addView(name);
     list->addView(text("Dumps your games, updates, DLC, firmware, NAND and more from a Switch 2 with kaiHEN or OkaiHEN. YADT only reads. The one exception is an update "
-                       "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it."));
+                       "that you choose to install, and the console's own system does that.\n\nOnly dump what you own, and do not share it.\n\nVersion " APP_VERSION ", developed by Seight"));
     list->addView(new brls::Header("Thanks to"));
     list->addView(text("borealis and the Locale Switcher (interface), cheeky-nands by ave (NAND), ShareBridge by Cristonimus (updates), OunceMTP (USB), "
                        "NSD by Ben216k (NSD format), nup by a55uka (NUP format), tegra_slopemu and Ozone by Malev0, All That Is Kept There by Critical Thinking Horizon and ns2-fwftp by onijuiku (the Switch 2's services), and KaiDump, whose ideas are in here everywhere.\n\nLicense: GPL-3.0"));

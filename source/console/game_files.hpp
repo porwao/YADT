@@ -62,8 +62,8 @@ struct Owner {
     NcmStorageId place = NcmStorageId_None;
 };
 /// The program files of exactly this content. Without that care, the system would give out those of
-/// the installed update instead of the game's, and no error.
-NodePtr openExefs(const Content& content, const Owner& owner);
+/// the installed update instead of the game's, and no error. `codeInfo` gets their signature.
+NodePtr openExefs(const Content& content, const Owner& owner, Bytes* codeInfo = nullptr);
 
 /// The raw data (RomFS) of a content.
 OpenedData openStorage(const Content& content, FsFileSystemType type);

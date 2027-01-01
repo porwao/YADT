@@ -14,6 +14,7 @@
 #include "readers.hpp"
 
 #include <algorithm>
+#include <sys/stat.h>
 
 namespace yadt::console {
 
@@ -125,7 +126,9 @@ std::vector<NsdPart> program(const Game& game, const Content& content, bool upda
         }
         if (romfs && (alone ? alone->size() != romfs->size() : hasModFiles(romfs)))
             throw Error("This game was started with a mod. Turn it off, then close the game and start it again");
-    } else
+    } else if (alone && !game.base.program(content.program) && isRomfs(alone))
+        romfs = alone; // A program that only the update has, such as Jamboree TV, is in there whole.
+    else
         throw Error("The console puts the data of game and update together only while the game runs. " + joinAdvice(content.program));
     if (romfs)
         parts.push_back({ 1, romfs, {} });
@@ -133,7 +136,12 @@ std::vector<NsdPart> program(const Game& game, const Content& content, bool upda
         return parts; // `writeNsd` sees from this that the console does not have it whole.
 
     Nodes files;
-    withLicences(licences, [&] { files = openExefs(content, game.owner)->children(); });
+    Bytes codeInfo;
+    withLicences(licences, [&] { files = openExefs(content, game.owner, &codeInfo)->children(); });
+    // With this file, kaiHEN gives out the signature of another game.
+    struct stat replaced;
+    if (!stat(("sdmc:/kaihen/contents/" + titleId(content.program & ~0xfffULL) + "/code_verification.bin").c_str(), &replaced))
+        codeInfo.clear();
     const AddedModules added = findAdded(files, "sdmc:");
     if (!added.doubt.empty())
         throw Error(added.doubt);
@@ -141,7 +149,7 @@ std::vector<NsdPart> program(const Game& game, const Content& content, bool upda
     const auto patches = patchesFor(files, "sdmc:");
     if (!patches.empty())
         throw Error("There is a mod for its program files. Move it away, then close the game and start it again: " + patches[0]);
-    parts.push_back({ 0, nullptr, files });
+    parts.push_back({ 0, nullptr, files, std::move(codeInfo) });
 
     try {
         parts.push_back({ 2, nullptr, openFiles("logo", content, FsFileSystemType_Logo)->children() });

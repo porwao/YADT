@@ -21,8 +21,8 @@ RESOURCES	:=	resources
 DATA		:=	data
 INCLUDES	:=	source
 APP_TITLE	:=	YADT
-APP_AUTHOR	:=	YADT contributors
-APP_VERSION	:=	0.6.0
+APP_AUTHOR	:=	Seight
+APP_VERSION	:=	0.6.1
 TARGET		:=	yadt
 
 ROMFS				:=	resources
@@ -224,6 +224,9 @@ endef
 $(foreach file,$(NSD_FILES),$(eval $(call NSD_RULE,$(file))))
 
 $(OFILES_SRC)	: $(HFILES_BIN)
+
+# The version is in the code as well, so a new one has to be built in everywhere.
+$(filter-out nsd_%,$(OFILES))	: $(TOPDIR)/Makefile
 
 #---------------------------------------------------------------------------------
 # you need a rule like this for each extension you use as binary data

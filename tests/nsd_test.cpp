@@ -12,6 +12,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <map>
+#include <openssl/bn.h>
+#include <openssl/core_names.h>
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
 #include <sstream>
 #include <sys/stat.h>
 
@@ -110,11 +115,60 @@ private:
     u64 seed_, updates_;
 };
 
+/// Signs programs as Nintendo does, with a key of its own.
+class Signer {
+public:
+    explicit Signer(unsigned bits) : size_(bits / 8), key_(EVP_RSA_gen(bits)) {}
+    ~Signer() { EVP_PKEY_free(key_); }
+    Signer(const Signer&) = delete;
+    Signer& operator=(const Signer&) = delete;
+    Bytes npdm() const
+    {
+        Bytes npdm(0x100 + 0x400);
+        std::memcpy(npdm.data(), "META", 4);
+        putLe<u32>(&npdm[0x78], 0x100);
+        putLe<u32>(&npdm[0x7c], 0x400);
+        BIGNUM* modulus = nullptr;
+        EVP_PKEY_get_bn_param(key_, OSSL_PKEY_PARAM_RSA_N, &modulus);
+        BN_bn2binpad(modulus, &npdm[0x100 + size_], size_);
+        BN_free(modulus);
+        std::memcpy(&npdm[0x100 + 2 * size_], "ACID", 4);
+        return npdm;
+    }
+    /// What the console gives with the code.
+    Bytes codeInfo() const
+    {
+        Bytes info(NSD_CODE_INFO_SIZE);
+        sample::Pattern(size_).read(0, &info[0x180], 32);
+        info[0x1a0] = 1;
+        EVP_PKEY_CTX* context = EVP_PKEY_CTX_new(key_, nullptr);
+        std::size_t size = size_;
+        CHECK(EVP_PKEY_sign_init(context) > 0 && EVP_PKEY_CTX_set_rsa_padding(context, RSA_PKCS1_PSS_PADDING) > 0 && EVP_PKEY_CTX_set_signature_md(context, EVP_sha256()) > 0
+            && EVP_PKEY_CTX_set_rsa_pss_saltlen(context, 32) > 0 && EVP_PKEY_sign(context, info.data(), &size, &info[0x180], 32) > 0 && size == size_);
+        EVP_PKEY_CTX_free(context);
+        return info;
+    }
+private:
+    const std::size_t size_;
+    EVP_PKEY* const key_;
+};
+/// The game is for Switch 1, and its update for Switch 2.
+static const Signer& signerOf(u8 build)
+{
+    static const Signer one(2048), two(3072);
+    return build == 1 ? one : two;
+}
+
 static Nodes exefs(u8 build)
 {
     Bytes main(0x20000, build);
     std::memcpy(main.data(), "NSO0", 4);
-    return { Node::data("main", main), Node::text("main.npdm", "META"), sample::pattern("rtld", 5000, 3), sample::pattern("sdk", 300000, 4) };
+    return { Node::data("main", main), Node::data("main.npdm", signerOf(build).npdm()), sample::pattern("rtld", 5000, 3), sample::pattern("sdk", 300000, 4) };
+}
+static NsdPart code(u8 build)
+{
+    static const Bytes infos[] = { signerOf(1).codeInfo(), signerOf(2).codeInfo() }; // Each signature is another.
+    return { 0, nullptr, exefs(build), infos[build - 1] };
 }
 
 static NodePtr romfs(bool updated)
@@ -135,7 +189,7 @@ static const Nodes logo = { sample::pattern("NintendoLogo.png", 6000, 20), sampl
 static NsdTitle base(u8 build = 1, const NodePtr& data = romfs(false))
 {
     TitleMaker maker("base game v0", Game, 0, NsdMeta_Application);
-    maker.add(NsdContent_Program, 0, { { 1, data, {} }, { 0, nullptr, exefs(build) }, { 2, nullptr, logo } });
+    maker.add(NsdContent_Program, 0, { { 1, data, {} }, code(build), { 2, nullptr, logo } });
     maker.add(NsdContent_Control, 0, { { 0, control("1.0.0"), {} } });
     maker.add(NsdContent_LegalInformation, 0, { { 0, sample::RomfsBuilder().build("romfs.bin", Node::folder("legal", Nodes { Node::text("legal.html", "Text") })), {} } });
     return maker.finish();
@@ -143,7 +197,7 @@ static NsdTitle base(u8 build = 1, const NodePtr& data = romfs(false))
 static NsdTitle update()
 {
     TitleMaker maker("update v65536", Game | 0x800, 65536, NsdMeta_Patch, Game);
-    maker.add(NsdContent_Program, 0, { { 0, nullptr, exefs(2) }, { 1, romfs(true), {} } });
+    maker.add(NsdContent_Program, 0, { code(2), { 1, romfs(true), {} } });
     maker.add(NsdContent_Control, 0, { { 0, control("1.1.0"), {} } });
     maker.add(NsdContent_DeltaFragment, 0, {}, false); // Such contents are only for installing.
     return maker.finish();
@@ -354,6 +408,72 @@ static void images()
     CHECK(find(read, "a/empty") && find(read, "a/empty")->isFolder());
 }
 
+/// The signatures of the programs in a file, by content ID.
+static std::map<std::string, Bytes> signaturesIn(const std::string& path)
+{
+    std::map<std::string, Bytes> found;
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    Nsd nsd;
+    char problem[256] = "";
+    const bool opened = file && !nsdOpen(&nsd, { readFile, file, contentOf(path).size() }, problem);
+    CHECK(opened);
+    for (u32 i = 0; opened && i < nsd.count; i++)
+        if (nsd.entries[i].has_code_info)
+            found[hex(nsd.entries[i].id.b, 16)] = Bytes(nsd.entries[i].code_info, nsd.entries[i].code_info + NSD_CODE_INFO_SIZE);
+    if (opened)
+        nsdClose(&nsd);
+    if (file)
+        std::fclose(file);
+    return found;
+}
+
+static void signatures(const std::string& card)
+{
+    const auto write = [&card](const std::string& name, const Bytes& first, const Bytes& second, std::size_t notes) {
+        NsdGame game;
+        game.fileName = name + ".nsd";
+        game.titles = { base(), update() };
+        for (const int i : { 0, 1 })
+            game.titles[i].items[0].open = [open = game.titles[i].items[0].open, info = i ? second : first] {
+                auto parts = open();
+                for (auto& part : parts)
+                    if (part.index == 0)
+                        part.codeInfo = info;
+                return parts;
+            };
+        Job job;
+        const NsdResult result = writeNsd(game, card, {}, job);
+        CHECK(result.notes.size() == notes);
+        for (const auto& note : result.notes)
+            CHECK(note.find("no valid signature") != std::string::npos);
+        auto found = signaturesIn(result.path);
+        CHECK(found.size() == 2 - notes);
+        return std::make_pair(found[game.titles[0].items[0].id], found[game.titles[1].items[0].id]);
+    };
+    const Bytes one = signerOf(1).codeInfo(), two = signerOf(2).codeInfo();
+    CHECK(write("signed", one, two, 0) == std::make_pair(one, two));
+    // What does not belong to the signature is not written, so that every tool makes the same file.
+    Bytes dirtyOne = one, dirtyTwo = two;
+    std::fill(dirtyOne.begin() + 0x100, dirtyOne.begin() + 0x180, 0xaa);
+    std::fill(dirtyOne.begin() + 0x1a1, dirtyOne.end(), 0xaa);
+    std::fill(dirtyTwo.begin() + 0x1a1, dirtyTwo.end(), 0xaa);
+    CHECK(write("dirty", dirtyOne, dirtyTwo, 0) == std::make_pair(one, two));
+    CHECK(contentOf(card + "/signed.nsd") == contentOf(card + "/dirty.nsd"));
+    // None, or that of another game. The dump is there all the same, and is as it was before signatures.
+    write("none", {}, {}, 2);
+    CHECK(write("other", two, two, 1) == std::make_pair(Bytes(), two));
+    const std::string with = contentOf(card + "/signed.nsd"), without = contentOf(card + "/none.nsd");
+    const auto code = signaturesIn(card + "/none.nsd");
+    CHECK(code.empty() && with.size() > without.size() && with.size() < without.size() + 0x600);
+    for (const std::size_t at : { 0, 0xff, 0x180, 0x19f, 0x1a0 }) {
+        Bytes damaged = one;
+        damaged[at] ^= 1;
+        CHECK(write("damaged", damaged, two, 1).first.empty());
+    }
+    Bytes half(two.begin(), two.begin() + 0x100);
+    CHECK(write("half", one, half, 1).second.empty());
+}
+
 /// On FAT32, a file is in pieces.
 static void pieces(const std::string& card)
 {
@@ -382,6 +502,7 @@ int main(int argc, char** argv)
     refusals(card);
     holes(card);
     images();
+    signatures(card);
     pieces(card);
     std::printf("nsd: %s\n", failed ? "FAILED" : "all good");
     return failed != 0;

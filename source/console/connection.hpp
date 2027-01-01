@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "../core/common.hpp"
+
 #include <memory>
 #include <string>
 #include <switch.h>
@@ -79,6 +81,7 @@ T openWith(u32 command, const std::string& what)
 OpenedData openDataTitle(u64 id, NcmStorageId place, const std::string& what);
 
 /// The program files of a title. The system decrypts them for its own loader, whose service kaiHEN lends out.
-OpenedFiles openProgram(u64 id, NcmStorageId place, u8 attributes, const std::string& what);
+/// `codeInfo` gets what the loader checks the code's signature with.
+OpenedFiles openProgram(u64 id, NcmStorageId place, u8 attributes, const std::string& what, Bytes* codeInfo = nullptr);
 
 } // namespace yadt::console

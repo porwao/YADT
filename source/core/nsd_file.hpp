@@ -14,6 +14,7 @@ struct NsdPart {
     u32 index = 0;
     NodePtr romfs;
     Nodes files;
+    Bytes codeInfo = {}; ///< Of program files: the signature that the console gave with them, if any.
 };
 
 /// One encrypted file (NCA) of the game.

@@ -169,17 +169,20 @@ private:
 
 } // namespace
 
-NodePtr openExefs(const Content& content, const Owner& owner)
+NodePtr openExefs(const Content& content, const Owner& owner, Bytes* codeInfo)
 {
     const Content copy = content;
-    const auto open = [copy, owner] {
+    const auto info = std::make_shared<Bytes>();
+    const auto open = [copy, owner, info] {
         static std::mutex mutex; // The path service knows one place for each program at a time.
         const std::lock_guard<std::mutex> lock(mutex);
         const Registration registration(copy, owner.application);
-        return openProgram(copy.program, owner.place, copy.attributes(), "Cannot open the program files (exefs)");
+        return openProgram(copy.program, owner.place, copy.attributes(), "Cannot open the program files (exefs)", info.get());
     };
     const NodePtr node = fileSystemNode("exefs", open);
     node->children(); // So that a problem shows now, and not in the middle of the dump.
+    if (codeInfo)
+        *codeInfo = *info;
     return node;
 }
 

@@ -77,6 +77,8 @@ public:
             } else {
                 section.kind = NsdKind_Pfs0;
                 section.image = pack(part.files);
+                if (part.index == 0)
+                    codeInfo = part.codeInfo;
             }
         }
     }
@@ -111,6 +113,7 @@ public:
     }
 
     NcdInput input = {};
+    Bytes codeInfo;
 
 private:
     NsdSource add(const NodePtr& node)
@@ -146,6 +149,8 @@ struct Entry {
     std::string title;
     u64 size = 0;            ///< Of its parts together.
     std::string build;       ///< The build ID of a program.
+    Bytes codeInfo;          ///< Of a program: its signature, if the console gave a valid one.
+    bool program = false;
     bool hasRomfs = false;
     bool meta = false;
     const Entry* base = nullptr; ///< What it can be stored as a difference to.
@@ -224,6 +229,10 @@ private:
             nsdRecordFree(&record);
             throw;
         }
+        for (const auto& found : entries)
+            if (found.second.program && found.second.codeInfo.empty())
+                result_.notes.push_back("The console gave no valid signature for the code of the " + found.second.item->label
+                    + ". The file is complete without it, but a tool that installs NSDs can ask for it.");
         records_.push_back(record);
         entries_.emplace(title.meta.id, std::move(meta));
         entries_.insert(entries.begin(), entries.end());
@@ -238,6 +247,9 @@ private:
     Entry entry(const NsdTitle& title, const NsdItem& item, const std::function<void(OpenedItem&)>& look)
     {
         job_.check();
+        lastBuild_.clear();
+        lastCodeInfo_.clear();
+        lastIsProgram_ = false;
         Entry entry;
         entry.item = &item;
         entry.title = title.label;
@@ -247,8 +259,9 @@ private:
             entry.size = opened.size();
             const NsdSectionInput* data = opened.part(1);
             entry.hasRomfs = data && data->kind == NsdKind_RomFs;
-            entry.build = lastBuild_;
-            lastBuild_.clear();
+            entry.build = std::move(lastBuild_);
+            entry.codeInfo = std::move(lastCodeInfo_);
+            entry.program = lastIsProgram_;
         } catch (const Cancelled&) {
             throw;
         } catch (const Holes&) {
@@ -282,7 +295,23 @@ private:
         const NsdSectionInput* code = opened.part(0);
         if (!code || code->kind != NsdKind_Pfs0)
             throw Error("It has no program files");
+        lastIsProgram_ = true;
         lastBuild_ = buildOf(code->image);
+        lastCodeInfo_ = signatureOf(code->image, opened.codeInfo);
+    }
+
+    /// What the console says about a program's signature, in the one form that every tool writes. Empty
+    /// if it is not signed with the key in these program files.
+    static Bytes signatureOf(const NsdSource& exefs, Bytes info)
+    {
+        constexpr std::size_t Short = 0x100, Hash = 0x180, Signed = 0x1a0; // A Switch 1 program has the short one.
+        if (info.size() != NSD_CODE_INFO_SIZE)
+            return {};
+        std::fill(info.begin() + Signed + 1, info.end(), 0);
+        if (!nsdCodeInfoCheck(&exefs, info.data()))
+            return info;
+        std::fill(info.begin() + Short, info.begin() + Hash, 0);
+        return nsdCodeInfoCheck(&exefs, info.data()) ? Bytes() : info;
     }
 
     static std::string buildOf(const NsdSource& exefs)
@@ -372,6 +401,9 @@ private:
         std::vector<std::string> names;
         for (const auto* entry : order_)
             names.push_back(entry->item->id + (entry->meta ? ".cnmt.ncd" : ".ncd"));
+        for (const auto* entry : order_)
+            if (!entry->codeInfo.empty())
+                names.push_back(entry->item->id + ".codeinfo");
         std::vector<const char*> pointers;
         for (const auto& name : names)
             pointers.push_back(name.c_str());
@@ -424,6 +456,9 @@ private:
             job_.done = start + entry.size * (entry.base ? 2 : 1);
             job_.filesDone++;
         }
+        for (const auto* entry : order_)
+            if (!entry->codeInfo.empty())
+                must(nsdWriterAddCodeInfo(writer.get(), entry->codeInfo.data()));
         must(nsdWriterClose(writer.get()));
         result_.size = sink.size;
         out.finish(sink.size);
@@ -451,6 +486,9 @@ private:
             logLine("NSD dump hash of " + titleId(nsd.records[i].id) + " v" + std::to_string(nsd.records[i].version) + ": " + hex(hash.data(), hash.size()));
         }
         checkAddOns(nsd);
+        for (u32 i = 0; i < nsd.count; i++)
+            if (nsd.entries[i].has_code_info && nsdCodeInfoCheck(&nsd.entries[i].ncd.sections[0].image, nsd.entries[i].code_info))
+                throw Error("The SD card returned a different signature than was written");
         for (u32 i = 0; options_.verify && i < nsd.count; i++)
             for (u32 k = 0; k < nsd.entries[i].ncd.section_count; k++) {
                 const NcdSection& part = nsd.entries[i].ncd.sections[k];
@@ -492,7 +530,9 @@ private:
     std::vector<NsdRecord> records_;
     std::map<std::string, Entry> entries_; ///< By ID. Several titles can list the same file.
     std::vector<const Entry*> order_;
-    std::string lastBuild_;
+    std::string lastBuild_; ///< These three are of the content that was looked at last.
+    Bytes lastCodeInfo_;
+    bool lastIsProgram_ = false;
     bool holes_ = false;
 };
 
